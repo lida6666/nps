@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -14,18 +17,22 @@ import (
 	"ehang.io/nps/lib/crypt"
 	"ehang.io/nps/lib/file"
 	"github.com/astaxie/beego/logs"
-	"github.com/pkg/errors"
+	"golang.org/x/crypto/acme"
 )
 
 type HttpsServer struct {
 	httpServer
 	listener         net.Listener
+	autoCert         *autoSSLStore
 	httpsListenerMap sync.Map
 	hostIdCertMap    sync.Map
 }
 
 func NewHttpsServer(l net.Listener, bridge NetBridge, useCache bool, cacheLen int) *HttpsServer {
-	https := &HttpsServer{listener: l}
+	https := &HttpsServer{
+		listener: l,
+		autoCert: newAutoSSLStore(filepath.Join(common.GetRunPath(), "conf", "acme")),
+	}
 	https.bridge = bridge
 	https.useCache = useCache
 	if useCache {
@@ -34,11 +41,32 @@ func NewHttpsServer(l net.Listener, bridge NetBridge, useCache bool, cacheLen in
 	return https
 }
 
+// Share a listener so the CA can connect back on the same HTTPS
+// port while the first handshake waits. NPS hijacks HTTP/1.1 connections.
+func (https *HttpsServer) serveAutoSSL(l *HttpsListener) {
+	srv := https.NewServer(0, "https")
+	srv.TLSConfig = &tls.Config{
+		NextProtos:     []string{"http/1.1", acme.ALPNProto},
+		GetCertificate: https.autoCert.getCertificate,
+	}
+	if err := srv.ServeTLS(l, "", ""); err != nil && !errors.Is(err, net.ErrClosed) {
+		logs.Error("AutoSSL listener: %v", err)
+	}
+}
+
 // start https server
 func (https *HttpsServer) Start() error {
+	activeAutoSSL.Store(https.autoCert)
+	defer activeAutoSSL.CompareAndSwap(https.autoCert, nil)
+	defer https.autoCert.close()
+	autoListener := NewHttpsListener(https.listener)
+	defer autoListener.Close()
+	go https.serveAutoSSL(autoListener)
+	go https.autoCert.maintain()
 
 	conn.Accept(https.listener, func(c net.Conn) {
-		serverName, rb := GetServerNameFromClientHello(c)
+		sni, rb := GetServerNameFromClientHello(c)
+		serverName := sni
 		if serverName == "" {
 			serverName = getFallbackServerName()
 			logs.Debug("https fallback server name result, remote addr %s, server name %q", c.RemoteAddr().String(), serverName)
@@ -49,7 +77,13 @@ func (https *HttpsServer) Start() error {
 			logs.Debug("https host lookup failed, server name %q, remote addr %s, error %v", serverName, c.RemoteAddr().String(), err)
 			return
 		} else {
-			if host.CertFilePath == "" || host.KeyFilePath == "" {
+			if host.AutoSSL {
+				if !canAutoSSL(host, sni) {
+					c.Close()
+					return
+				}
+				autoListener.forward(c, rb)
+			} else if host.CertFilePath == "" || host.KeyFilePath == "" {
 				logs.Debug("加载客户端本地证书")
 				https.handleHttps2(c, serverName, rb, r)
 			} else {
@@ -222,17 +256,16 @@ func (https *HttpsServer) cert(host *file.Host, c net.Conn, rb []byte, certFileU
 			https.httpsListenerMap.Store(certFileUrl, l)
 			https.hostIdCertMap.Store(host.Id, certFileUrl)
 		}
-	} else {
-		// 第一次加载证书
+	}
+	if l == nil {
+		// First use, or a shared certificate's previous listener was removed.
 		l = NewHttpsListener(https.listener)
 		https.NewHttps(l, certFileUrl, keyFileUrl)
 		https.httpsListenerMap.Store(certFileUrl, l)
 		https.hostIdCertMap.Store(host.Id, certFileUrl)
 	}
 
-	acceptConn := conn.NewConn(c)
-	acceptConn.Rb = rb
-	l.acceptConn <- acceptConn
+	l.forward(c, rb)
 }
 
 // handle the https which is just proxy to other client
@@ -270,9 +303,10 @@ func (https *HttpsServer) Close() error {
 // new https server by cert and key file
 func (https *HttpsServer) NewHttps(l net.Listener, certFile string, keyFile string) {
 	go func() {
-		//logs.Error(https.NewServer(0, "https").ServeTLS(l, certFile, keyFile))
-		logs.Error(https.NewServerWithTls(0, "https", l, certFile, keyFile))
-
+		defer l.Close()
+		if err := https.NewServerWithTls(0, "https", l, certFile, keyFile); err != nil && !errors.Is(err, net.ErrClosed) {
+			logs.Error(err)
+		}
 	}()
 }
 
@@ -308,24 +342,38 @@ func (https *HttpsServer) handleHttps(c net.Conn) {
 type HttpsListener struct {
 	acceptConn     chan *conn.Conn
 	parentListener net.Listener
+	done           chan struct{}
+	closeOnce      sync.Once
 }
 
 // https listener
 func NewHttpsListener(l net.Listener) *HttpsListener {
-	return &HttpsListener{parentListener: l, acceptConn: make(chan *conn.Conn)}
+	return &HttpsListener{parentListener: l, acceptConn: make(chan *conn.Conn), done: make(chan struct{})}
+}
+
+func (l *HttpsListener) forward(c net.Conn, hello []byte) {
+	accepted := conn.NewConn(c)
+	accepted.Rb = hello
+	select {
+	case l.acceptConn <- accepted:
+	case <-l.done:
+		c.Close()
+	}
 }
 
 // accept
 func (httpsListener *HttpsListener) Accept() (net.Conn, error) {
-	httpsConn := <-httpsListener.acceptConn
-	if httpsConn == nil {
-		return nil, errors.New("get connection error")
+	select {
+	case httpsConn := <-httpsListener.acceptConn:
+		return httpsConn, nil
+	case <-httpsListener.done:
+		return nil, net.ErrClosed
 	}
-	return httpsConn, nil
 }
 
 // close
 func (httpsListener *HttpsListener) Close() error {
+	httpsListener.closeOnce.Do(func() { close(httpsListener.done) })
 	return nil
 }
 

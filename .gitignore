@@ -5,6 +5,8 @@ nps
 /npc
 /nps.exe
 /npc.exe
+/conf/acme/
+/dist/
 
 # Node.js / VuePress
 node_modules/

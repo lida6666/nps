@@ -190,11 +190,27 @@ type Host struct {
 	NoStore      bool
 	IsClose      bool
 	AutoHttps    bool // 自动https
+	AutoSSL      bool // 由服务端自动申请和续期证书
 	Flow         *Flow
 	Client       *Client
 	Target       *Target //目标
 	Health       `json:"-"`
 	sync.RWMutex
+}
+
+// WithClosed returns a new host configuration without copying live mutexes.
+// Stopping and starting a route keeps its flow counters and target health.
+func (h *Host) WithClosed(closed bool) *Host {
+	h.RLock()
+	defer h.RUnlock()
+	return &Host{
+		Id: h.Id, Host: h.Host, HeaderChange: h.HeaderChange, HostChange: h.HostChange,
+		Location: h.Location, Remark: h.Remark, Scheme: h.Scheme,
+		CertFilePath: h.CertFilePath, KeyFilePath: h.KeyFilePath,
+		NoStore: h.NoStore, IsClose: closed, AutoHttps: h.AutoHttps, AutoSSL: h.AutoSSL,
+		Flow: h.Flow, Client: h.Client, Target: h.Target,
+		Health: Health{HealthRemoveArr: append([]string(nil), h.HealthRemoveArr...)},
+	}
 }
 
 type Target struct {

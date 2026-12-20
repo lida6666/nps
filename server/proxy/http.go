@@ -18,11 +18,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type httpServer struct {
@@ -114,7 +116,16 @@ func (s *httpServer) handleTunneling(w http.ResponseWriter, r *http.Request) {
 
 	// 自动 http 301 https
 	if host.AutoHttps && r.TLS == nil {
-		http.Redirect(w, r, "https://"+host.Host+":"+beego.AppConfig.String("https_proxy_port"), http.StatusMovedPermanently)
+		dst := url.URL{
+			Scheme: "https", Host: host.Host, Path: r.URL.Path, RawPath: r.URL.RawPath,
+			RawQuery: r.URL.RawQuery, ForceQuery: r.URL.ForceQuery,
+		}
+		// Automatic certificates always validate on public port 443, even
+		// if it is mapped to a different local listening port.
+		if port := beego.AppConfig.String("https_proxy_port"); !host.AutoSSL && port != "" && port != "443" {
+			dst.Host += ":" + port
+		}
+		http.Redirect(w, r, dst.String(), http.StatusMovedPermanently)
 		return
 	}
 
@@ -148,24 +159,27 @@ func (s *httpServer) handleHttp(c *conn.Conn, r *http.Request, br *bufio.Reader)
 		lk         *conn.Link
 		targetAddr string
 		lenConn    *conn.LenConn
-		isReset    bool
+		switching  atomic.Bool
+		active     *file.Client
 		wg         sync.WaitGroup
 		remoteAddr string
 	)
+	// The TLS listener is shared by domains. A host-specific response must
+	// never replace the default error page for other connections.
+	failurePage := s.errorContent
 	defer func() {
+		if active != nil {
+			active.AddConn()
+		}
 		if connClient != nil {
 			connClient.Close()
 		} else {
-			s.writeConnFail(c.Conn)
+			writeConnFail(c.Conn, failurePage)
 		}
 		c.Close()
 	}()
 	firstReq := true
 reset:
-	if isReset {
-		host.Client.AddConn()
-	}
-
 	remoteAddr = strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
 	if len(remoteAddr) == 0 {
 		remoteAddr = c.RemoteAddr().String()
@@ -188,9 +202,7 @@ reset:
 		c.Close()
 		return
 	}
-	if !isReset {
-		defer host.Client.AddConn()
-	}
+	active = host.Client
 	if err = s.auth(r, c, host.Client.Cnf.U, host.Client.Cnf.P); err != nil {
 		logs.Warn("auth error", err, r.RemoteAddr)
 		return
@@ -225,16 +237,14 @@ reset:
 					logs.Error("客户端IP白名单认证授权密码错误:vkey [%s] ip [%s]", host.Client.VerifyKey, ip)
 					jsonBytes, err = json.Marshal(map[string]interface{}{"success": false, "message": "参数错误"})
 				}
-				s.errorContent, err = jsonBytes, err
-				s.errorCode = 200
+				failurePage = jsonBytes
 				return
 			}
 
 			errorContent, _ := web.ReadStaticFile("page/auth.html")
 			authHtml := string(errorContent)
 			authHtml = strings.ReplaceAll(authHtml, "${ip}", common.GetIpByAddr(c.RemoteAddr().String()))
-			s.errorContent, err = []byte(authHtml), err
-			s.errorCode = 401
+			failurePage = []byte(authHtml)
 			return
 		}
 	}
@@ -252,22 +262,17 @@ reset:
 	}
 	connClient = conn.GetConn(target, lk.Crypt, lk.Compress, host.Client.Rate, true)
 
-	//read from inc-client
-	go func() {
-		wg.Add(1)
-		isReset = false
-		defer connClient.Close()
-		defer func() {
-			wg.Done()
-			if !isReset {
-				c.Close()
-			}
-		}()
-
-		if err1 := goroutine.CopyBuffer(c, connClient, host.Client.Flow, nil, host, ""); err1 != nil {
-			return
+	// A host edit can replace the route during a keep-alive connection.
+	// Keep each reader bound to its own upstream until it has stopped.
+	wg.Add(1)
+	go func(upstream io.ReadWriteCloser, route *file.Host) {
+		defer wg.Done()
+		defer upstream.Close()
+		_ = goroutine.CopyBuffer(c, upstream, route.Client.Flow, nil, route, "")
+		if !switching.Load() {
+			c.Close()
 		}
-	}()
+	}(connClient, host)
 
 	for {
 		//if the cache start and the request is in the cache list, return the cache
@@ -323,12 +328,17 @@ reset:
 			logs.Notice("the url %s %s %s can't be parsed!", r.URL.Scheme, r.Host, r.RequestURI)
 			break
 		} else if host != hostTmp {
-			host = hostTmp
-			isReset = true
+			switching.Store(true)
 			connClient.Close()
+			wg.Wait()
+			connClient = nil
+			switching.Store(false)
+			active.AddConn()
+			active = nil
 			goto reset
 		}
 	}
+	connClient.Close()
 	wg.Wait()
 }
 

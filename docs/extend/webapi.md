@@ -276,6 +276,7 @@ POST /index/hostlist/
 | search | 搜索关键词（域名/备注） |
 | offset | 分页起始 |
 | limit | 每页条数 |
+| omit_certificates | 传 `1` 时不返回手填的证书、私钥和路径。主机列表页面默认使用该选项 |
 
 ---
 
@@ -310,7 +311,8 @@ POST /index/addhost/
 | hostchange | 修改 request host |
 | key_file_path | HTTPS 证书私钥文本或路径 |
 | cert_file_path | HTTPS 证书文件文本或路径 |
-| AutoHttps | 是否自动 HTTPS（仅 scheme 非 `http` 时生效） |
+| auto_ssl | 传 `1` 自动申请和续期 Let's Encrypt 证书，默认为 `0`。仅适用于具体域名和 `https` 或 `all` 协议。启用后清空手填证书和私钥 |
+| AutoHttps | 是否将 HTTP 请求以 301 重定向到 HTTPS，与证书模式独立 |
 
 ---
 
@@ -334,9 +336,33 @@ POST /index/edithost/
 | hostchange | 修改 request host |
 | key_file_path | HTTPS 证书私钥文本或路径 |
 | cert_file_path | HTTPS 证书文件文本或路径 |
-| AutoHttps | 是否自动 HTTPS |
+| auto_ssl | `1` 启用自动申请并清空手填证书和私钥，`0` 切回手动配置或透传。省略时保留原模式，切换到 `http` 时默认关闭 |
+| AutoHttps | 是否将 HTTP 请求以 301 重定向到 HTTPS |
 | flow_inlet | 入口流量，单位字节，传入则覆盖原值（留空不修改） |
 | flow_export | 出口流量，单位字节，传入则覆盖原值（留空不修改） |
+
+主机列表和详情中的 `AutoSSL` 表示是否开启自动证书。首次 HTTPS 握手或手动操作可触发申请，部署条件见[自动申请并续期](../server/nps_extend.md#自动申请并续期)。
+
+### 查询证书状态与手动重试
+
+管理员或该主机所属的客户端可使用以下接口。参数 `id` 为域名解析 ID。
+
+| 方法和路径 | 作用 |
+| --- | --- |
+| `POST /index/hostcertstatus` | 仅读取状态。成功时 `status` 为 1，数据在 `data` 中 |
+| `POST /index/hostcertretry` | 立即申请或手动重试。成功时 `status` 为 1，表示任务已启动。请再次查询签发结果。失败时 `status` 为 0，原因在 `msg` 中 |
+
+| 状态字段 | 含义 |
+| --- | --- |
+| `State` | 自动证书有 `pending`、`issuing`、`valid`、`renewing`、`backoff`、`paused`、`stopped` 和 `unavailable` 等状态。其他情况包括 `http`、`manual`、`passthrough`、`invalid` 和 `expired` |
+| `ExpiresAt`、`DaysLeft` | 到期时间和向上取整的剩余天数。无证书时到期时间为 0，已过期时剩余 0 天 |
+| `Failures`、`FailureLimit`、`Paused` | 连续失败次数、自动重试上限、是否已暂停。连续失败 3 次后需要手动重试，成功后恢复 |
+| `LastError`、`LastAttempt` | 最近的失败原因、上次尝试时间 |
+| `NextRetry`、`RetryAfter`、`CanRetry` | 下次自动重试时间、手动操作的最早允许时间、当前是否允许手动操作 |
+
+时间字段为 Unix 时间戳（秒），0 表示无对应时间。状态按域名共享。正在处理、未进入续期窗口、主机已停用或受签发机构限流时，不能重复提交。
+
+### 停用域名解析
 
 ```
 POST /index/hoststop/

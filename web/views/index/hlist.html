@@ -37,6 +37,22 @@
     </div>
 </div>
 
+<style>
+    .host-cert-panel {
+        border-left: 3px solid #1ab394;
+        padding: 10px 14px;
+        margin: 0 0 15px;
+        background: rgba(127, 127, 127, .06);
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .host-cert-panel .cert-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+    .host-cert-panel .cert-line + .cert-line, .host-cert-panel p { margin: 8px 0 0; }
+    .host-cert-panel .cert-actions { margin-left: auto; display: flex; gap: 6px; }
+    .host-cert-panel .label { white-space: normal; line-height: 1.5; }
+    .host-cert-panel .cert-error { font-family: monospace; white-space: pre-wrap; }
+</style>
+<script src="{{.web_base_url}}/static/js/host-certificate.js?v={{.version}}"></script>
 <script>
     /*bootstrap table*/
     $('#table').bootstrapTable({
@@ -50,6 +66,7 @@
                 "search": params.search,
                 "sort": params.sort,
                 "order": params.order,
+                "omit_certificates": 1,
                 "client_id": {{if .client_id}}{{.client_id}}{{else}}0{{end}}
             }
         },
@@ -67,7 +84,10 @@
         onPageChange: function (number, size) { npsPageSize.save(size); },
         detailView: true,
         smartDisplay: false, // 始终显示完整的每页条数和分页栏
-        onExpandRow: function () {$('body').setLang ('.detail-view');},
+        onExpandRow: function (index, row, detail) {
+            $('body').setLang('.detail-view');
+            showHostCertificate(detail.find('.host-cert-panel'), row);
+        },
         onPostBody: function (data) { if ($(this)[0].locale != undefined ) $('body').setLang ('#table'); },
         detailFormatter: function (index, row, element) {
             return '<b langtag="word-exportflow"></b>: ' + changeunit(row.Flow.ExportFlow) + '&emsp;'
@@ -76,8 +96,7 @@
                     + '<b langtag="word-compress"></b>: ' + row.Client.Cnf.Compress + '&emsp;'
                     + '<b langtag="word-basicusername"></b>: ' + row.Client.Cnf.U + '&emsp;'
                     + '<b langtag="word-basicpassword"></b>: ' + row.Client.Cnf.P + '&emsp;<br/><br>'
-                    + '<b langtag="word-httpscert"></b>: ' + row.CertFilePath + '&emsp;'
-                    + '<b langtag="word-httpskey"></b>: ' + row.KeyFilePath + '&emsp;<br/><br>'
+                    + (row.Scheme === 'http' ? '' : '<div class="host-cert-panel" aria-live="polite"></div>')
                     + '<b langtag="word-requestheader"></b>: ' + row.HeaderChange + '&emsp;<br/><br>'
                     + '<b langtag="word-requesthost"></b>: ' + row.HostChange + '&emsp;'
         },
@@ -126,6 +145,9 @@
                 sortable: true,
                 visible: true,//false表示不显示
                 formatter: function (value, row, index) {
+                    if (row.AutoSSL) {
+                        return "<a href='https://" + row.Host + "' target='_blank' rel='noopener noreferrer'>" + row.Host + "</a>"
+                    }
                     return "<a href='http://" + row.Host + '{{.http_proxy_port}}'  + "' target='_blank'>" + row.Host + '{{.http_proxy_port}}' + "</a>"
                 }
             },
@@ -136,7 +158,8 @@
                 sortable: true,
                 visible: true,//false表示不显示
                 formatter: function (value, row, index) {
-                    return '<span langtag="word-' +value+ '"></span>'
+                    return '<span langtag="word-' + value + '"></span>'
+                        + (row.AutoSSL ? ' <span class="badge badge-info" langtag="word-autosslbadge"></span>' : '')
                 }
             },
             {

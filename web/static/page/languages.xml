@@ -312,6 +312,154 @@
 		<zh-CN>HTTP 端口</zh-CN>
 		<en-US>HTTP port</en-US>
 	</lang>
+	<lang id="word-httpsredirect">
+		<zh-CN>跳转到 HTTPS（301）</zh-CN>
+		<en-US>Redirect to HTTPS (301)</en-US>
+	</lang>
+	<lang id="word-certmode">
+		<zh-CN>SSL 证书</zh-CN>
+		<en-US>SSL certificate</en-US>
+	</lang>
+	<lang id="word-manualssl">
+		<zh-CN>手动配置（留空则透传 HTTPS）</zh-CN>
+		<en-US>Manual (leave blank for TLS passthrough)</en-US>
+	</lang>
+	<lang id="word-autossl">
+		<zh-CN>自动申请并续期（Let's Encrypt）</zh-CN>
+		<en-US>Automatic (Let's Encrypt)</en-US>
+	</lang>
+	<lang id="word-autosslbadge">
+		<zh-CN>自动 SSL</zh-CN>
+		<en-US>Auto SSL</en-US>
+	</lang>
+	<lang id="cert-loading">
+		<zh-CN>正在读取证书状态…</zh-CN>
+		<en-US>Loading certificate status…</en-US>
+	</lang>
+	<lang id="cert-loaderror">
+		<zh-CN>操作失败，请刷新状态</zh-CN>
+		<en-US>Request failed. Refresh the status to try again.</en-US>
+	</lang>
+	<lang id="cert-refresh">
+		<zh-CN>刷新状态</zh-CN>
+		<en-US>Refresh</en-US>
+	</lang>
+	<lang id="cert-apply">
+		<zh-CN>立即申请</zh-CN>
+		<en-US>Request now</en-US>
+	</lang>
+	<lang id="cert-retry">
+		<zh-CN>手动重试</zh-CN>
+		<en-US>Retry manually</en-US>
+	</lang>
+	<lang id="cert-http">
+		<zh-CN>仅 HTTP</zh-CN>
+		<en-US>HTTP only</en-US>
+	</lang>
+	<lang id="cert-manual">
+		<zh-CN>手动证书</zh-CN>
+		<en-US>Manual certificate</en-US>
+	</lang>
+	<lang id="cert-passthrough">
+		<zh-CN>HTTPS 透传，证书由后端管理</zh-CN>
+		<en-US>TLS passthrough (backend certificate)</en-US>
+	</lang>
+	<lang id="cert-invalid">
+		<zh-CN>证书不可用，请检查证书内容或路径</zh-CN>
+		<en-US>Certificate unavailable. Check the PEM or file path.</en-US>
+	</lang>
+	<lang id="cert-unavailable">
+		<zh-CN>HTTPS 服务未启动</zh-CN>
+		<en-US>HTTPS listener unavailable</en-US>
+	</lang>
+	<lang id="cert-stopped">
+		<zh-CN>主机已停用</zh-CN>
+		<en-US>Host disabled</en-US>
+	</lang>
+	<lang id="cert-pending">
+		<zh-CN>待申请</zh-CN>
+		<en-US>Pending first request</en-US>
+	</lang>
+	<lang id="cert-issuing">
+		<zh-CN>申请中</zh-CN>
+		<en-US>Requesting certificate</en-US>
+	</lang>
+	<lang id="cert-renewing">
+		<zh-CN>续期中</zh-CN>
+		<en-US>Renewing</en-US>
+	</lang>
+	<lang id="cert-paused">
+		<zh-CN>已暂停自动重试</zh-CN>
+		<en-US>Automatic retries paused</en-US>
+	</lang>
+	<lang id="cert-backoff">
+		<zh-CN>等待自动重试</zh-CN>
+		<en-US>Waiting to retry</en-US>
+	</lang>
+	<lang id="cert-valid">
+		<zh-CN>证书有效</zh-CN>
+		<en-US>Valid</en-US>
+	</lang>
+	<lang id="cert-expired">
+		<zh-CN>证书已过期</zh-CN>
+		<en-US>Expired</en-US>
+	</lang>
+	<lang id="cert-remaining">
+		<zh-CN>剩余天数</zh-CN>
+		<en-US>Time remaining</en-US>
+	</lang>
+	<lang id="cert-days">
+		<zh-CN>天</zh-CN>
+		<en-US>days</en-US>
+	</lang>
+	<lang id="cert-expiry">
+		<zh-CN>到期时间</zh-CN>
+		<en-US>Expires</en-US>
+	</lang>
+	<lang id="cert-failures">
+		<zh-CN>连续失败次数</zh-CN>
+		<en-US>Consecutive failures</en-US>
+	</lang>
+	<lang id="cert-limit">
+		<zh-CN>暂停阈值</zh-CN>
+		<en-US>Failure limit</en-US>
+	</lang>
+	<lang id="cert-attempt">
+		<zh-CN>上次尝试</zh-CN>
+		<en-US>Last attempt</en-US>
+	</lang>
+	<lang id="cert-next">
+		<zh-CN>下次自动重试</zh-CN>
+		<en-US>Next automatic retry</en-US>
+	</lang>
+	<lang id="cert-available">
+		<zh-CN>最早可手动重试</zh-CN>
+		<en-US>Manual retry available from</en-US>
+	</lang>
+	<lang id="cert-error">
+		<zh-CN>最近错误</zh-CN>
+		<en-US>Last error</en-US>
+	</lang>
+	<lang id="cert-pausedhint">
+		<zh-CN>连续失败已达上限。请检查域名解析和公网 443 端口，修复后点击「手动重试」。</zh-CN>
+		<en-US>The failure limit was reached. Check DNS and public port 443, fix the problem and click Retry manually.</en-US>
+	</lang>
+	<lang id="cert-stillvalid">
+		<zh-CN>当前证书在到期前仍可使用。</zh-CN>
+		<en-US>The current certificate will continue serving traffic until it expires.</en-US>
+	</lang>
+	<lang id="info-autossl">
+		<zh-CN>请将公网域名解析到本机，确保公网 443 端口直达 NPS，目标填写 HTTP 服务地址。首次 HTTPS 访问或在主机详情中点击「立即申请」即可签发。连续失败 3 次后需手动重试。不支持泛域名。</zh-CN>
+		<en-US>Point a public domain to this server, route public port 443 directly to NPS and use an HTTP backend. Visit the HTTPS site or click Request now in host details. After 3 consecutive failures, retry manually. Wildcards are unsupported.</en-US>
+	</lang>
+	<lang id="info-autosslterms">
+		<zh-CN>启用即表示同意 Let's Encrypt 服务条款。</zh-CN>
+		<en-US>Enabling this option means you agree to the Let's Encrypt terms of service.</en-US>
+	</lang>
+	<lang id="info-autosslreplace">
+		<zh-CN>保存后会清空本条记录中手动填写的证书和密钥，请先备份。</zh-CN>
+		<en-US>Saving clears the manual certificate and key fields for this host. Back them up first.</en-US>
+	</lang>
 	<lang id="word-httpscert">
 		<zh-CN>HTTPS 证书（或证书路径）</zh-CN>
 		<en-US>HTTPS cert</en-US>
@@ -878,6 +1026,22 @@
 	</confirm>
 
 	<reply>
+		<lang id="httpslistenerisunavailable">
+			<zh-CN>HTTPS 服务未启动</zh-CN>
+			<en-US>HTTPS listener is unavailable</en-US>
+		</lang>
+		<lang id="automaticsslhostisnotactive">
+			<zh-CN>该主机未启用自动证书或已停用</zh-CN>
+			<en-US>automatic SSL host is not active</en-US>
+		</lang>
+		<lang id="certificateretryisnotavailableyet">
+			<zh-CN>暂时无法重试，请刷新状态并确认重试时间</zh-CN>
+			<en-US>certificate retry is not available yet</en-US>
+		</lang>
+		<lang id="hostnotfound">
+			<zh-CN>未找到主机</zh-CN>
+			<en-US>host not found</en-US>
+		</lang>
 		<lang id="adderrortheclientcannotbefound">
 			<zh-CN>添加错误，找不到客户端</zh-CN>
 			<en-US>Add error, the client can not be found</en-US>
@@ -901,6 +1065,22 @@
 		<lang id="hosthasexist">
 			<zh-CN>主机已存在</zh-CN>
 			<en-US>Host has exist</en-US>
+		</lang>
+		<lang id="automaticsslrequireshttpsorall">
+			<zh-CN>自动申请 SSL 证书时，协议请选择 HTTPS 或所有。</zh-CN>
+			<en-US>Choose HTTPS or All to enable automatic SSL.</en-US>
+		</lang>
+		<lang id="automaticsslrequiresavaliddomainnamewithoutwildcards">
+			<zh-CN>请输入有效的公网域名，不支持 IP 地址或泛域名。国际化域名请使用 Punycode。</zh-CN>
+			<en-US>Enter a valid public domain name without wildcards or an IP address. Use Punycode for internationalized domains.</en-US>
+		</lang>
+		<lang id="allhttpsroutesforthisdomainmustusethesamecertificatemode">
+			<zh-CN>同一域名下的所有 HTTPS 路由必须使用相同的证书模式。</zh-CN>
+			<en-US>All HTTPS routes for this domain must use the same certificate mode.</en-US>
+		</lang>
+		<lang id="automaticsslisnotavailablefortemporaryhosts">
+			<zh-CN>临时主机不支持自动申请 SSL 证书。</zh-CN>
+			<en-US>Automatic SSL is unavailable for temporary hosts.</en-US>
 		</lang>
 		<lang id="modifiederrortheclientisnotexist">
 			<zh-CN>修改出错，客户端不存在</zh-CN>

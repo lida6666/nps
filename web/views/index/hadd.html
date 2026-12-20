@@ -39,7 +39,7 @@
 
                     <div class="form-section" id="https_section"><i class="fa fa-lock"></i><span langtag="word-formhttps"></span></div>
                     <div class="form-group" id="AutoHttps">
-                        <label class="control-label font-bold">自动HTTPS（301）</label>
+                        <label class="control-label font-bold" langtag="word-httpsredirect"></label>
                         <div class="col-sm-10">
                             <select class="form-control" name="AutoHttps">
                                 <option value="0" langtag="word-no"></option>
@@ -48,7 +48,20 @@
                         </div>
                     </div>
 
-                    <div class="form-group" id="cert_file">
+                    <div class="form-group" id="cert_mode">
+                        <label class="control-label font-bold" for="auto_ssl" langtag="word-certmode"></label>
+                        <div class="col-sm-10">
+                            <select id="auto_ssl" class="form-control" name="auto_ssl" aria-describedby="auto_ssl_help">
+                                <option value="0" langtag="word-manualssl"></option>
+                                <option value="1" langtag="word-autossl"></option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group span-full" id="auto_ssl_help" style="display:none">
+                        <span langtag="info-autossl"></span>
+                        <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer" langtag="info-autosslterms"></a>
+                    </div>
+                    <div class="form-group" id="cert_file" style="grid-column-start:1">
                         <label class="control-label font-bold" langtag="word-httpscert"></label>
                         <div class="col-sm-10">
                             <textarea rows="4" class="form-control" type="text" name="cert_file_path" id="pemText"
@@ -122,58 +135,9 @@
         </div>
     </div>
 </div>
+<script src="{{.web_base_url}}/static/js/host-https.js?v={{.version}}"></script>
 <script>
-    $(function () {
-        const pemText = document.getElementById("pemText");
-        const pemKey = document.getElementById("pemKey");
-
-        // 阻止浏览器默认打开文件的行为
-        document.addEventListener("dragover", function (event) {
-            event.preventDefault();
-        });
-
-        pemText.addEventListener("drop", function (event) {
-            event.preventDefault();
-            const file = event.dataTransfer.files[0];
-            const reader = new FileReader();
-
-            reader.onload = function (e) {
-                pemText.value = e.target.result;
-                console.log("上传pem")
-                $('#edit_form').data('bootstrapValidator').updateStatus('pemText', 'NOT_VALIDATED');
-                $('#edit_form').data('bootstrapValidator').validateField('pemText');
-            }
-
-            reader.readAsText(file);
-        });
-
-        pemKey.addEventListener("drop", function (event) {
-            event.preventDefault();
-            const file = event.dataTransfer.files[0];
-            const reader = new FileReader();
-
-            reader.onload = function (e) {
-                pemKey.value = e.target.result;
-                $('#edit_form').data('bootstrapValidator').updateStatus('pemKey', 'NOT_VALIDATED');
-                $('#edit_form').data('bootstrapValidator').validateField('pemKey');
-            }
-
-            reader.readAsText(file);
-        });
-
-
-        function toggleHttpsFields() {
-            var show = $("#scheme_select").val() == "all" || $("#scheme_select").val() == "https";
-            $("#https_section").toggle(show);
-            $("#cert_file").toggle(show);
-            $("#key_file").toggle(show);
-            $("#AutoHttps").toggle(show);
-        }
-        $("#scheme_select").on("change", toggleHttpsFields);
-        toggleHttpsFields();
-
-        getClientList();
-    })
+    $(getClientList);
 
     function getClientList() {
         $("select[name='client_id']").empty();

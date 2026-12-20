@@ -5,6 +5,7 @@ import (
 	"ehang.io/nps/lib/install"
 	"ehang.io/nps/lib/version"
 	"ehang.io/nps/server"
+	"ehang.io/nps/server/proxy"
 	"ehang.io/nps/server/tool"
 
 	"github.com/astaxie/beego"
@@ -333,7 +334,50 @@ func (s *IndexController) HostList() {
 		start, length := s.GetAjaxParams()
 		clientId := s.GetIntNoErr("client_id")
 		list, cnt := server.GetHostList(start, length, clientId, s.getEscapeString("search"), s.getEscapeString("sort"), s.getEscapeString("order"))
+		// The Web table only needs public certificate status. Preserve the
+		// existing API for callers that explicitly fetch the full host list.
+		if s.GetBoolNoErr("omit_certificates") {
+			for i, h := range list {
+				if h.CertFilePath != "" || h.KeyFilePath != "" {
+					view := h.WithClosed(h.IsClose)
+					view.CertFilePath, view.KeyFilePath = "", ""
+					list[i] = view
+				}
+			}
+		}
 		s.AjaxTable(list, cnt, cnt, nil)
+	}
+}
+
+func (s *IndexController) certificateHost() *file.Host {
+	if s.Ctx.Request.Method != "POST" {
+		s.Ctx.Output.SetStatus(405)
+		s.AjaxErr("POST required")
+		return nil
+	}
+	h, err := file.GetDb().GetHostById(s.GetIntNoErr("id"))
+	if err != nil || h.Client == nil || (s.GetSession("isAdmin") != true &&
+		(s.GetSession("auth") != true || s.GetSession("clientId") != h.Client.Id)) {
+		s.AjaxErr("host not found")
+		return nil
+	}
+	return h
+}
+
+func (s *IndexController) HostCertStatus() {
+	if h := s.certificateHost(); h != nil {
+		s.Data["json"] = map[string]interface{}{"status": 1, "data": proxy.HostCertificateStatus(h)}
+		s.ServeJSON()
+	}
+}
+
+func (s *IndexController) HostCertRetry() {
+	if h := s.certificateHost(); h != nil {
+		if err := proxy.RetryHostCertificate(h); err != nil {
+			s.AjaxErr(err.Error())
+			return
+		}
+		s.AjaxOk("certificate request started")
 	}
 }
 
@@ -365,8 +409,9 @@ func (s *IndexController) HostStop() {
 	if h, err := file.GetDb().GetHostById(id); err != nil {
 		s.AjaxErr("stop error")
 		return
-	} else {
-		h.IsClose = true
+	} else if err := file.GetDb().UpdateHost(h, h.WithClosed(true)); err != nil {
+		s.AjaxErr(err.Error())
+		return
 	}
 	s.AjaxOk("stop success")
 }
@@ -379,12 +424,39 @@ func (s *IndexController) HostStart() {
 		return
 	}
 	// 同一域名允许有多条记录，但同一时间只能启用一条（#340）
-	if file.GetDb().IsHostExist(h) {
-		s.AjaxErr("another record with the same domain is already enabled, please stop it first")
+	if err := file.GetDb().UpdateHost(h, h.WithClosed(false)); err != nil {
+		if err == file.ErrHostExists {
+			s.AjaxErr("another record with the same domain is already enabled, please stop it first")
+		} else {
+			s.AjaxErr(err.Error())
+		}
 		return
 	}
-	h.IsClose = false
 	s.AjaxOk("start success")
+}
+
+func (s *IndexController) hostFromForm(host, target string, previous *file.Host) *file.Host {
+	h := &file.Host{
+		Host:         host,
+		Target:       &file.Target{TargetStr: target, LocalProxy: s.GetBoolNoErr("local_proxy")},
+		HeaderChange: s.getEscapeString("header"),
+		HostChange:   s.getEscapeString("hostchange"),
+		Remark:       s.getEscapeString("remark"),
+		Location:     s.getEscapeString("location"),
+		Scheme:       s.getEscapeString("scheme"),
+		KeyFilePath:  s.getEscapeString("key_file_path"),
+		CertFilePath: s.getEscapeString("cert_file_path"),
+		AutoHttps:    s.GetBoolNoErr("AutoHttps"),
+	}
+	if previous != nil {
+		h.Id, h.NoStore, h.IsClose, h.Flow = previous.Id, previous.NoStore, previous.IsClose, previous.Flow
+	}
+	// Preserve the mode when an older API client omits the new option on edit.
+	h.AutoSSL = s.GetBoolNoErr("auto_ssl", previous != nil && previous.AutoSSL && h.Scheme != "http")
+	if h.Scheme == "http" {
+		h.AutoHttps = false
+	}
+	return h
 }
 
 func (s *IndexController) AddHost() {
@@ -405,23 +477,7 @@ func (s *IndexController) AddHost() {
 			s.AjaxErr("client is required")
 			return
 		}
-		h := &file.Host{
-			Host:         host,
-			Target:       &file.Target{TargetStr: target, LocalProxy: s.GetBoolNoErr("local_proxy")},
-			HeaderChange: s.getEscapeString("header"),
-			HostChange:   s.getEscapeString("hostchange"),
-			Remark:       s.getEscapeString("remark"),
-			Location:     s.getEscapeString("location"),
-			Flow:         &file.Flow{},
-			Scheme:       s.getEscapeString("scheme"),
-			KeyFilePath:  s.getEscapeString("key_file_path"),
-			CertFilePath: s.getEscapeString("cert_file_path"),
-			AutoHttps:    s.GetBoolNoErr("AutoHttps"),
-		}
-
-		if h.Scheme == "http" {
-			h.AutoHttps = false
-		}
+		h := s.hostFromForm(host, target, nil)
 
 		client, err := file.GetDb().GetClient(clientId)
 		if err != nil {
@@ -435,7 +491,7 @@ func (s *IndexController) AddHost() {
 		}
 
 		if err := file.GetDb().NewHost(h); err != nil {
-			s.AjaxErr("add fail" + err.Error())
+			s.AjaxErr(err.Error())
 			return
 		}
 		s.AjaxOkWithId("add success", h.Id)
@@ -468,45 +524,28 @@ func (s *IndexController) EditHost() {
 				s.AjaxErr("client is required")
 				return
 			}
-			if h.Host != host {
-				tmpHost := new(file.Host)
-				tmpHost.Host = host
-				tmpHost.Location = s.getEscapeString("location")
-				tmpHost.Scheme = s.getEscapeString("scheme")
-				if file.GetDb().IsHostExist(tmpHost) {
-					s.AjaxErr("host has exist")
-					return
-				}
-			}
+			next := s.hostFromForm(host, target, h)
 			if client, err := file.GetDb().GetClient(clientId); err != nil {
 				s.AjaxErr("modified error,the client is not exist")
 				return
 			} else {
-				h.Client = client
+				next.Client = client
 			}
-			h.Host = host
-			h.Target = &file.Target{TargetStr: target}
-			h.HeaderChange = s.getEscapeString("header")
-			h.HostChange = s.getEscapeString("hostchange")
-			h.Remark = s.getEscapeString("remark")
-			h.Location = s.getEscapeString("location")
-			h.Scheme = s.getEscapeString("scheme")
-			h.KeyFilePath = s.getEscapeString("key_file_path")
-			h.CertFilePath = s.getEscapeString("cert_file_path")
-			h.Target.LocalProxy = s.GetBoolNoErr("local_proxy")
-			h.AutoHttps = s.GetBoolNoErr("AutoHttps")
-
-			if h.Scheme == "http" {
-				h.AutoHttps = false
+			if s.GetString("flow_inlet") != "" || s.GetString("flow_export") != "" {
+				h.Flow.RLock()
+				next.Flow = &file.Flow{InletFlow: h.Flow.InletFlow, ExportFlow: h.Flow.ExportFlow, FlowLimit: h.Flow.FlowLimit}
+				h.Flow.RUnlock()
+				if s.GetString("flow_inlet") != "" {
+					next.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
+				}
+				if s.GetString("flow_export") != "" {
+					next.Flow.ExportFlow = int64(s.GetIntNoErr("flow_export"))
+				}
 			}
-
-			if s.GetString("flow_inlet") != "" {
-				h.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
+			if err := file.GetDb().UpdateHost(h, next); err != nil {
+				s.AjaxErr(err.Error())
+				return
 			}
-			if s.GetString("flow_export") != "" {
-				h.Flow.ExportFlow = int64(s.GetIntNoErr("flow_export"))
-			}
-			file.GetDb().JsonDb.StoreHostToJsonFile()
 		}
 		s.AjaxOk("modified success")
 	}

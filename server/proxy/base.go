@@ -29,7 +29,6 @@ type BaseServer struct {
 	bridge       NetBridge
 	task         *file.Tunnel
 	errorContent []byte
-	errorCode    int
 	sync.Mutex
 }
 
@@ -59,9 +58,9 @@ func (s *BaseServer) FlowAddHost(host *file.Host, in, out int64) {
 }
 
 // write fail bytes to the connection
-func (s *BaseServer) writeConnFail(c net.Conn) {
+func writeConnFail(c net.Conn, content []byte) {
 	c.Write([]byte(common.ConnectionFailBytes))
-	c.Write(s.errorContent)
+	c.Write(content)
 }
 
 // auth check for reverse-proxy hosts (401 + WWW-Authenticate).

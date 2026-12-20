@@ -578,17 +578,13 @@ loop:
 				h.Location = "/"
 			}
 			if !client.HasHost(h) {
-				if file.GetDb().IsHostExist(h) {
+				if err := file.GetDb().NewHost(h); err != nil {
 					fail = true
 					c.WriteAddFail()
 					break loop
-				} else {
-					file.GetDb().NewHost(h)
-					c.WriteAddOk()
 				}
-			} else {
-				c.WriteAddOk()
 			}
+			c.WriteAddOk()
 		case common.NEW_TASK:
 			if t, err := c.GetTaskInfo(); err != nil {
 				fail = true

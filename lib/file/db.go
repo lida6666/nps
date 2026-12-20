@@ -207,17 +207,31 @@ func (s *DbUtils) hasPersistedHostLocked() bool {
 }
 
 func (s *DbUtils) IsHostExist(h *Host) bool {
-	var exist bool
+	return s.hostConflict(h) != nil
+}
+
+var ErrHostExists = errors.New("host has exist")
+
+func (s *DbUtils) hostConflict(h *Host) (err error) {
 	s.JsonDb.Hosts.Range(func(key, value interface{}) bool {
 		v := value.(*Host)
 		// 已停用的记录不参与查重：允许为同一域名保留多条记录，但同一时间只能启用一条（#340）
-		if v.Id != h.Id && !v.IsClose && v.Host == h.Host && normalizeHostLocation(h.Location) == normalizeHostLocation(v.Location) && (v.Scheme == "all" || v.Scheme == h.Scheme) {
-			exist = true
+		if v.Id == h.Id || v.IsClose || !strings.EqualFold(v.Host, h.Host) {
+			return true
+		}
+		// TLS certificate selection precedes HTTP path routing. All enabled
+		// HTTPS routes for an exact hostname must agree on automatic issuance.
+		if v.AutoSSL != h.AutoSSL && (v.Scheme == "https" || v.Scheme == "all") && (h.Scheme == "https" || h.Scheme == "all") {
+			err = errors.New("all HTTPS routes for this domain must use the same certificate mode")
+			return false
+		}
+		if normalizeHostLocation(h.Location) == normalizeHostLocation(v.Location) && (v.Scheme == "all" || v.Scheme == h.Scheme || h.Scheme == "all") {
+			err = ErrHostExists
 			return false
 		}
 		return true
 	})
-	return exist
+	return err
 }
 
 func normalizeHostLocation(location string) string {
@@ -228,16 +242,41 @@ func normalizeHostLocation(location string) string {
 }
 
 func (s *DbUtils) NewHost(t *Host) error {
-	if t.Location == "" {
-		t.Location = "/"
+	return s.saveHost(nil, t)
+}
+
+// UpdateHost publishes a complete replacement. In-flight TLS handshakes can
+// continue reading the previous configuration without observing partial edits.
+func (s *DbUtils) UpdateHost(previous, next *Host) error {
+	if previous == nil || next == nil || next == previous || previous.Id != next.Id || previous.NoStore != next.NoStore {
+		return errors.New("invalid host update")
 	}
-	if s.IsHostExist(t) {
-		return errors.New("host has exist")
+	return s.saveHost(previous, next)
+}
+
+func (s *DbUtils) saveHost(previous, t *Host) error {
+	if err := t.validateAutoSSL(); err != nil {
+		return err
 	}
+	t.Location = normalizeHostLocation(t.Location)
 	if t.Flow == nil {
 		t.Flow = new(Flow)
 	}
 	hostIdLock.Lock()
+	defer hostIdLock.Unlock()
+	if previous != nil {
+		if current, ok := s.JsonDb.Hosts.Load(t.Id); !ok || current != previous {
+			return errors.New("host changed, please reload")
+		}
+	} else if t.NoStore {
+		// Ignore client-supplied ids so they cannot replace persistent routes.
+		t.Id = 0
+	}
+	if !t.IsClose {
+		if err := s.hostConflict(t); err != nil {
+			return err
+		}
+	}
 	if t.Id == 0 {
 		if t.NoStore {
 			t.Id = getTransientHostId()
@@ -246,7 +285,6 @@ func (s *DbUtils) NewHost(t *Host) error {
 		}
 	}
 	s.JsonDb.Hosts.Store(t.Id, t)
-	hostIdLock.Unlock()
 	s.JsonDb.StoreHostToJsonFile()
 	return nil
 }
@@ -513,28 +551,30 @@ func (s *DbUtils) GetInfoByHost(host string, r *http.Request) (h *Host, err erro
 			if strings.Contains(host, tmpHost) {
 				hosts = append(hosts, v)
 			}
-		} else if v.Host == host {
+		} else if v.Host == host || (v.AutoSSL && strings.EqualFold(v.Host, host)) {
+			// SNI must use the explicit automatic certificate even if a
+			// wildcard route also matches a longer HTTP path.
+			if r.RequestURI == "*" && v.AutoSSL {
+				h = v
+				return false
+			}
 			hosts = append(hosts, v)
 		}
 		return true
 	})
 
+	if h != nil {
+		return
+	}
 	for _, v := range hosts {
-		//If not set, default matches all
-		if v.Location == "" {
-			v.Location = "/"
-		}
 		// "*" means SNI-based HTTPS lookup where actual URI is unknown, skip location filter
-		if r.RequestURI == "*" {
-			if h == nil || (len(v.Location) > len(h.Location)) {
-				h = v
-			}
+		location := normalizeHostLocation(v.Location)
+		if r.RequestURI != "*" && !strings.HasPrefix(r.RequestURI, location) {
 			continue
 		}
-		if strings.Index(r.RequestURI, v.Location) == 0 {
-			if h == nil || (len(v.Location) > len(h.Location)) {
-				h = v
-			}
+		if h == nil || len(location) > len(normalizeHostLocation(h.Location)) ||
+			(v.AutoSSL && location == normalizeHostLocation(h.Location)) {
+			h = v
 		}
 	}
 	if h != nil {

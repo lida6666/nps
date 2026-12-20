@@ -2,6 +2,7 @@ package rate
 
 import (
 	"context"
+	"encoding/json"
 	"sync/atomic"
 	"time"
 
@@ -9,11 +10,19 @@ import (
 )
 
 type Rate struct {
+	// Keep these 64-bit atomic fields aligned on 32-bit platforms too.
+	NowRate  int64
+	consumed int64
 	limiter  *xrate.Limiter
 	addSize  int64
 	stopChan chan struct{}
-	consumed int64
-	NowRate  int64
+}
+
+func (s *Rate) Current() int64 { return atomic.LoadInt64(&s.NowRate) }
+
+// Host and client snapshots can be encoded while the rate ticker runs.
+func (s *Rate) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct{ NowRate int64 }{s.Current()})
 }
 
 func NewRate(addSize int64) *Rate {
@@ -31,7 +40,7 @@ func (s *Rate) Start() {
 		for {
 			select {
 			case <-ticker.C:
-				s.NowRate = atomic.SwapInt64(&s.consumed, 0)
+				atomic.StoreInt64(&s.NowRate, atomic.SwapInt64(&s.consumed, 0))
 			case <-s.stopChan:
 				return
 			}
