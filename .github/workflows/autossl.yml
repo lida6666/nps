@@ -1,0 +1,63 @@
+name: AutoSSL server release
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'release/autossl/VERSION'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autossl-server-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'lida6666/nps' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the release version
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(cat release/autossl/VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]]
+          echo "tag=autossl-v$version" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+
+      - name: Test and package the amd64 servers
+        shell: bash
+        run: bash release/autossl/build.sh
+
+      - name: Publish the tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist/autossl
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "NPS AutoSSL $VERSION · amd64" \
+            --notes-file ../../release/autossl/README-AutoSSL.md \
+            linux_amd64_server.tar.gz windows_amd64_server.zip SHA256SUMS.txt
+          gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
