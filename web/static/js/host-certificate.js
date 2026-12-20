@@ -8,6 +8,7 @@ function showHostCertificate(panel, row) {
     var actions = $('<div class="cert-actions">').appendTo(header);
     var retry = $('<button type="button" class="btn btn-primary btn-xs">').hide().appendTo(actions);
     var refresh = $('<button type="button" class="btn btn-default btn-xs" langtag="cert-refresh">').appendTo(actions);
+    var validity = $('<div class="cert-validity">').appendTo(panel);
     var facts = $('<div class="cert-line">').appendTo(panel);
     var notes = $('<div>').appendTo(panel);
     var failure = $('<p class="text-danger" role="alert">').hide().appendTo(panel);
@@ -16,8 +17,8 @@ function showHostCertificate(panel, row) {
         return document.documentElement.contains(panel[0]);
     }
 
-    function field(key, value) {
-        var item = $('<span>').appendTo(facts);
+    function field(key, value, line) {
+        var item = $('<span>').appendTo(line || facts);
         $('<b>').attr('langtag', 'cert-' + key).appendTo(item);
         return $('<span>').text(' ' + value).appendTo(item);
     }
@@ -36,13 +37,17 @@ function showHostCertificate(panel, row) {
         badge.attr('class', 'label label-' + (colors[state.State] || 'default'))
             .attr('langtag', 'cert-' + state.State);
         facts.empty();
+        validity.empty();
         notes.empty();
-        if (state.ExpiresAt) {
-            var days = field('remaining', state.DaysLeft);
+        var certs = state.Certificates || (state.ExpiresAt ? [state] : []);
+        $.each(certs, function (_, cert) {
+            var line = $('<div class="cert-line">').appendTo(validity);
+            if (cert.Algorithm) $('<strong>').text(cert.Algorithm).appendTo(line);
+            var days = field('remaining', cert.DaysLeft, line);
             days.append(' ').append($('<span langtag="cert-days">'));
-            if (state.DaysLeft <= 7) days.addClass('text-danger');
-            field('expiry', date(state.ExpiresAt));
-        }
+            if (cert.DaysLeft <= 7) days.addClass('text-danger');
+            field('expiry', date(cert.ExpiresAt), line);
+        });
         if (state.FailureLimit) {
             field('failures', state.Failures);
             if (state.Failures && !state.Paused) field('limit', state.FailureLimit);

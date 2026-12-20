@@ -355,7 +355,8 @@ POST /index/edithost/
 | 状态字段 | 含义 |
 | --- | --- |
 | `State` | 自动证书有 `pending`、`issuing`、`valid`、`renewing`、`backoff`、`paused`、`stopped` 和 `unavailable` 等状态。其他情况包括 `http`、`manual`、`passthrough`、`invalid` 和 `expired` |
-| `ExpiresAt`、`DaysLeft` | 到期时间和向上取整的剩余天数。无证书时到期时间为 0，已过期时剩余 0 天 |
+| `ExpiresAt`、`DaysLeft` | 最早到期时间和向上取整的剩余天数。无证书时到期时间为 0，已过期时剩余 0 天 |
+| `Certificates` | 已加载的每张证书的 `Algorithm`、`ExpiresAt` 和 `DaysLeft`。无证书时可省略 |
 | `Failures`、`FailureLimit`、`Paused` | 连续失败次数、自动重试上限、是否已暂停。连续失败 3 次后需要手动重试，成功后恢复 |
 | `LastError`、`LastAttempt` | 最近的失败原因、上次尝试时间 |
 | `NextRetry`、`RetryAfter`、`CanRetry` | 下次自动重试时间、手动操作的最早允许时间、当前是否允许手动操作 |

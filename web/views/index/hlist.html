@@ -47,7 +47,8 @@
         overflow-wrap: anywhere;
     }
     .host-cert-panel .cert-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
-    .host-cert-panel .cert-line + .cert-line, .host-cert-panel p { margin: 8px 0 0; }
+    .host-cert-panel .cert-line:not(:first-child):not(:empty), .host-cert-panel .cert-validity:not(:empty),
+    .host-cert-panel p { margin: 8px 0 0; }
     .host-cert-panel .cert-actions { margin-left: auto; display: flex; gap: 6px; }
     .host-cert-panel .label { white-space: normal; line-height: 1.5; }
     .host-cert-panel .cert-error { font-family: monospace; white-space: pre-wrap; }

@@ -2,9 +2,11 @@ package proxy
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -93,7 +95,7 @@ func loadACMEAccount(ctx context.Context, cache autocert.Cache) (*ecdsa.PrivateK
 
 // Use the ACME client directly: autocert.Manager owns independent renewal
 // timers, which cannot be paused or reliably counted by the management UI.
-func (s *autoSSLStore) obtain(ctx context.Context, name string, publish func(*tls.Certificate)) ([]byte, error) {
+func (s *autoSSLStore) obtain(ctx context.Context, name string, useRSA bool, publish func(*tls.Certificate)) ([]byte, error) {
 	ctx = context.WithValue(ctx, orderHostKey{}, name)
 	client, err := s.acmeClient(ctx)
 	if err != nil {
@@ -117,7 +119,12 @@ func (s *autoSSLStore) obtain(ctx context.Context, name string, publish func(*tl
 	if order.Status != acme.StatusReady || order.FinalizeURL == "" {
 		return nil, fmt.Errorf("unexpected ACME order status %q", order.Status)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	var key crypto.Signer
+	if useRSA {
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+	} else {
+		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -129,12 +136,12 @@ func (s *autoSSLStore) obtain(ctx context.Context, name string, publish func(*tl
 	if err != nil {
 		return nil, fmt.Errorf("ACME finalize: %w", err)
 	}
-	der, err := x509.MarshalECPrivateKey(key)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return nil, err
 	}
 	// Commit the key and its complete chain together in one DirCache write.
-	data := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
+	data := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 	for _, cert := range chain {
 		data = append(data, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert})...)
 	}

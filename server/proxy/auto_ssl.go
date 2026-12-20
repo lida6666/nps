@@ -43,7 +43,7 @@ type autoSSLStore struct {
 	close   context.CancelFunc
 	cache   autocert.Cache
 	domains sync.Map // normalized DNS name => *autoSSLDomain
-	issue   func(context.Context, string, func(*tls.Certificate)) ([]byte, error)
+	issue   func(context.Context, string, bool, func(*tls.Certificate)) ([]byte, error)
 
 	clientMu     sync.Mutex
 	client       *acme.Client
@@ -55,6 +55,7 @@ type autoSSLDomain struct {
 	load      sync.Once
 	mu        sync.Mutex
 	cert      *tls.Certificate
+	rsaCert   *tls.Certificate
 	challenge *tls.Certificate
 	done      chan struct{}
 	history   certHistory
@@ -68,6 +69,7 @@ type certHistory struct {
 	LastAttempt int64
 	NextRetry   int64
 	RetryAfter  int64
+	RetryRSA    bool `json:",omitempty"`
 }
 
 func newAutoSSLStore(dir string) *autoSSLStore {
@@ -91,32 +93,90 @@ func (s *autoSSLStore) domain(name string) *autoSSLDomain {
 		if err != nil && !errors.Is(err, autocert.ErrCacheMiss) {
 			d.history = certHistory{Failures: autoSSLFailureLimit, LastError: "cannot load automatic certificate status"}
 		}
-		data, err = s.cache.Get(s.ctx, name)
-		if errors.Is(err, autocert.ErrCacheMiss) {
-			// Older autocert deployments may have an RSA-only cache.
-			data, err = s.cache.Get(s.ctx, name+"+rsa")
+		load := func(key string) *tls.Certificate {
+			data, err := s.cache.Get(s.ctx, key)
+			if err == nil {
+				var cert *tls.Certificate
+				cert, err = parseAutoSSLCertificate(data, name)
+				if err == nil {
+					return cert
+				}
+			}
+			if !errors.Is(err, autocert.ErrCacheMiss) && d.history.LastError == "" {
+				d.history.LastError = "cannot load cached certificate"
+			}
+			return nil
 		}
-		if err == nil {
-			d.cert, err = parseAutoSSLCertificate(data, name)
-		}
-		if err != nil && !errors.Is(err, autocert.ErrCacheMiss) && d.history.LastError == "" {
-			d.history.LastError = "cannot load cached certificate"
-		}
+		// autocert can have two independent, valid certificates for one name.
+		d.cert = load(name)
+		d.rsaCert = load(name + "+rsa")
 	})
 	return d
 }
 
-func (d *autoSSLDomain) valid(now time.Time) bool {
-	return d.cert != nil && !now.Before(d.cert.Leaf.NotBefore) && now.Before(d.cert.Leaf.NotAfter)
+func certificateValid(cert *tls.Certificate, now time.Time) bool {
+	return cert != nil && !now.Before(cert.Leaf.NotBefore) && now.Before(cert.Leaf.NotAfter)
 }
 
-func (d *autoSSLDomain) due(now time.Time) bool {
-	if !d.valid(now) {
+func (d *autoSSLDomain) valid(now time.Time) bool {
+	return certificateValid(d.cert, now) || certificateValid(d.rsaCert, now)
+}
+
+func certificateDue(cert *tls.Certificate, now time.Time) bool {
+	if !certificateValid(cert, now) {
 		return true
 	}
-	leaf := d.cert.Leaf
+	leaf := cert.Leaf
 	window := min(leaf.NotAfter.Sub(leaf.NotBefore)/3, 30*24*time.Hour)
 	return !now.Before(leaf.NotAfter.Add(-window))
+}
+
+// Renew one certificate at a time. Both keys share the domain's order lock,
+// backoff and pause. A failed RSA order must retry the same key type.
+func (d *autoSSLDomain) renewalTarget(now time.Time) (*tls.Certificate, bool) {
+	if d.history.RetryRSA {
+		return d.rsaCert, true
+	}
+	if d.rsaCert != nil && (d.cert == nil || (d.history.Failures == 0 &&
+		certificateDue(d.rsaCert, now) && (!certificateDue(d.cert, now) ||
+		d.rsaCert.Leaf.NotAfter.Before(d.cert.Leaf.NotAfter)))) {
+		return d.rsaCert, true
+	}
+	return d.cert, false
+}
+
+func (d *autoSSLDomain) compatible(hello *tls.ClientHelloInfo, now time.Time) *tls.Certificate {
+	for _, cert := range []*tls.Certificate{d.cert, d.rsaCert} {
+		if certificateValid(cert, now) && (len(hello.SupportedVersions) == 0 || hello.SupportsCertificate(cert) == nil) {
+			return cert
+		}
+	}
+	return nil
+}
+
+// An explicit RSA-only client may need its own certificate on the first
+// connection. Never create a second order just because RSA is supported.
+func rsaOnly(hello *tls.ClientHelloInfo) bool {
+	var rsaSuite, ecSuite, tls13, rsaSig, ecSig bool
+	for _, cs := range hello.CipherSuites {
+		switch cs {
+		case tls.TLS_AES_128_GCM_SHA256, tls.TLS_AES_256_GCM_SHA384, tls.TLS_CHACHA20_POLY1305_SHA256:
+			tls13 = true
+		default:
+			name := tls.CipherSuiteName(cs)
+			rsaSuite = rsaSuite || strings.HasPrefix(name, "TLS_ECDHE_RSA_")
+			ecSuite = ecSuite || strings.HasPrefix(name, "TLS_ECDHE_ECDSA_")
+		}
+	}
+	for _, sig := range hello.SignatureSchemes {
+		switch sig {
+		case tls.PSSWithSHA256, tls.PSSWithSHA384, tls.PSSWithSHA512, tls.PKCS1WithSHA256, tls.PKCS1WithSHA384, tls.PKCS1WithSHA512:
+			rsaSig = true
+		case tls.ECDSAWithP256AndSHA256:
+			ecSig = true
+		}
+	}
+	return (rsaSuite && !ecSuite && !tls13) || ((rsaSuite || tls13) && rsaSig && !ecSig)
 }
 
 // One maintenance loop handles retries and renewals, including after restart.
@@ -143,7 +203,7 @@ func (s *autoSSLStore) scan() {
 			active[name] = true
 			d := s.domain(name)
 			d.mu.Lock()
-			if d.cert != nil || d.history.Failures > 0 {
+			if d.cert != nil || d.rsaCert != nil || d.history.Failures > 0 {
 				d.start(s, name, false)
 			}
 			d.mu.Unlock()
@@ -177,10 +237,14 @@ func (s *autoSSLStore) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certific
 		}
 		return d.challenge, nil
 	}
+	cert := d.compatible(hello, time.Now())
+	if cert == nil && d.done == nil && d.rsaCert == nil && d.history.Failures == 0 && rsaOnly(hello) {
+		d.history.RetryRSA = true
+	}
 	d.start(s, name, false)
 	// Renewals, including paused renewals, never displace a usable certificate.
-	if d.valid(time.Now()) {
-		return d.cert, nil
+	if cert != nil {
+		return cert, nil
 	}
 	if done := d.done; done != nil {
 		d.mu.Unlock()
@@ -195,20 +259,22 @@ func (s *autoSSLStore) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certific
 		}
 		d.mu.Lock()
 	}
-	if !d.valid(time.Now()) {
+	cert = d.compatible(hello, time.Now())
+	if cert == nil {
 		return nil, errors.New("automatic certificate unavailable, see host certificate status")
 	}
 	if err := autoSSLHostPolicy(name); err != nil {
 		return nil, err
 	}
-	return d.cert, nil
+	return cert, nil
 }
 
 // Caller holds d.mu. Only a manual request may bypass the automatic backoff
 // or failure limit. An issuer's Retry-After always takes precedence.
 func (d *autoSSLDomain) canStart(now time.Time, manual bool) bool {
 	h := d.history
-	return d.done == nil && d.due(now) && now.Unix() >= h.RetryAfter &&
+	target, _ := d.renewalTarget(now)
+	return d.done == nil && certificateDue(target, now) && now.Unix() >= h.RetryAfter &&
 		(manual || (h.Failures < autoSSLFailureLimit && now.Unix() >= h.NextRetry))
 }
 
@@ -219,11 +285,12 @@ func (d *autoSSLDomain) start(s *autoSSLStore, name string, manual bool) bool {
 	}
 	d.done = make(chan struct{})
 	d.history.LastAttempt = now.Unix()
-	go d.run(s, name, manual)
+	_, useRSA := d.renewalTarget(now)
+	go d.run(s, name, manual, useRSA)
 	return true
 }
 
-func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual bool) {
+func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual, useRSA bool) {
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Minute)
 	defer cancel()
 	publish := func(challenge *tls.Certificate) {
@@ -235,7 +302,7 @@ func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual bool) {
 	var cert *tls.Certificate
 	err := autoSSLHostPolicy(name)
 	if err == nil {
-		data, err = s.issue(ctx, name, publish)
+		data, err = s.issue(ctx, name, useRSA, publish)
 	}
 	if err == nil {
 		cert, err = parseAutoSSLCertificate(data, name)
@@ -254,13 +321,22 @@ func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual bool) {
 		return
 	}
 	if err == nil {
-		err = s.cache.Put(s.ctx, name, data)
+		key := name
+		if useRSA {
+			key += "+rsa"
+		}
+		err = s.cache.Put(s.ctx, key, data)
 	}
 	if err == nil {
-		d.cert = cert
+		if useRSA {
+			d.rsaCert = cert
+		} else {
+			d.cert = cert
+		}
 		d.history = certHistory{LastAttempt: d.history.LastAttempt}
 		logs.Info("AutoSSL %s: certificate valid until %s", name, cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
 	} else {
+		d.history.RetryRSA = useRSA
 		d.history.recordFailure(err, time.Now(), manual)
 		logs.Warn("AutoSSL %s: attempt %d: %v", name, d.history.Failures, err)
 	}

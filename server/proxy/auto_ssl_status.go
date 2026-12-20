@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -14,10 +15,18 @@ import (
 	"ehang.io/nps/lib/file"
 )
 
+// CertificateExpiry describes public leaf metadata only.
+type CertificateExpiry struct {
+	Algorithm string
+	ExpiresAt int64
+	DaysLeft  int
+}
+
 // All times are Unix seconds. ExpiresAt=0 means no certificate is available.
 // This is deliberately separate from the private key and the ACME challenge.
 type CertificateStatus struct {
 	certHistory
+	Certificates []CertificateExpiry `json:",omitempty"`
 	State        string
 	ExpiresAt    int64
 	DaysLeft     int
@@ -27,8 +36,15 @@ type CertificateStatus struct {
 }
 
 func (st *CertificateStatus) expiry(cert *x509.Certificate, now time.Time) {
-	st.ExpiresAt = cert.NotAfter.Unix()
-	st.DaysLeft = max(0, int(math.Ceil(cert.NotAfter.Sub(now).Hours()/24)))
+	item := CertificateExpiry{
+		Algorithm: cert.PublicKeyAlgorithm.String(),
+		ExpiresAt: cert.NotAfter.Unix(),
+		DaysLeft:  max(0, int(math.Ceil(cert.NotAfter.Sub(now).Hours()/24))),
+	}
+	st.Certificates = append(st.Certificates, item)
+	if st.ExpiresAt == 0 || item.ExpiresAt < st.ExpiresAt {
+		st.ExpiresAt, st.DaysLeft = item.ExpiresAt, item.DaysLeft
+	}
 }
 
 func publicCertError(err error) string {
@@ -71,8 +87,11 @@ func HostCertificateStatus(h *file.Host) CertificateStatus {
 	defer d.mu.Unlock()
 	st := CertificateStatus{certHistory: d.history, FailureLimit: autoSSLFailureLimit}
 	st.Paused = st.Failures >= autoSSLFailureLimit
-	if d.cert != nil {
-		st.expiry(d.cert.Leaf, now)
+	// Report the earliest expiry in use, including inherited RSA certificates.
+	for _, cert := range []*tls.Certificate{d.cert, d.rsaCert} {
+		if cert != nil {
+			st.expiry(cert.Leaf, now)
+		}
 	}
 	st.CanRetry = !h.IsClose && d.canStart(now, true)
 	switch {
@@ -91,7 +110,7 @@ func HostCertificateStatus(h *file.Host) CertificateStatus {
 		st.State = "backoff"
 	case d.valid(now):
 		st.State = "valid"
-	case d.cert != nil:
+	case d.cert != nil || d.rsaCert != nil:
 		st.State = "expired"
 	default:
 		st.State = "pending"
