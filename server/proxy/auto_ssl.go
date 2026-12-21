@@ -27,15 +27,37 @@ var activeAutoSSL atomic.Pointer[autoSSLStore]
 
 func canAutoSSL(h *file.Host, name string) bool {
 	return h.AutoSSL && !h.IsClose && !h.NoStore && (h.Scheme == "https" || h.Scheme == "all") &&
-		file.ValidAutoSSLHost(name) && strings.EqualFold(h.Host, name)
+		file.ValidAutoSSLHost(name) && strings.EqualFold(h.Host, name) &&
+		file.ValidAutoSSLKeyType(file.NormalizeAutoSSLKeyType(h.AutoSSLKeyType))
 }
 
-func autoSSLHostPolicy(name string) error {
+// An order is tied to a snapshot of the host's certificate settings. Never
+// publish a result from an old order after a change of algorithm or key size.
+type autoSSLOrder struct {
+	name, keyType string
+}
+
+func orderForHost(h *file.Host) autoSSLOrder {
+	return autoSSLOrder{strings.ToLower(h.Host), file.NormalizeAutoSSLKeyType(h.AutoSSLKeyType)}
+}
+
+func autoSSLHostPolicy(name string) (autoSSLOrder, error) {
 	h, err := file.GetDb().GetInfoByHost(name, buildHttpsRequest(name))
 	if err == nil && canAutoSSL(h, name) {
-		return nil
+		return orderForHost(h), nil
 	}
-	return fmt.Errorf("automatic TLS is not enabled for %q", name)
+	return autoSSLOrder{}, fmt.Errorf("automatic TLS is not enabled for %q", name)
+}
+
+func (order autoSSLOrder) check() error {
+	current, err := autoSSLHostPolicy(order.name)
+	if err != nil {
+		return err
+	}
+	if current != order {
+		return errors.New("automatic SSL key type has changed")
+	}
+	return nil
 }
 
 type autoSSLStore struct {
@@ -43,7 +65,7 @@ type autoSSLStore struct {
 	close   context.CancelFunc
 	cache   autocert.Cache
 	domains sync.Map // normalized DNS name => *autoSSLDomain
-	issue   func(context.Context, string, bool, func(*tls.Certificate)) ([]byte, error)
+	issue   func(context.Context, autoSSLOrder, func(*tls.Certificate)) ([]byte, error)
 
 	clientMu     sync.Mutex
 	client       *acme.Client
@@ -69,7 +91,6 @@ type certHistory struct {
 	LastAttempt int64
 	NextRetry   int64
 	RetryAfter  int64
-	RetryRSA    bool `json:",omitempty"`
 }
 
 func newAutoSSLStore(dir string) *autoSSLStore {
@@ -131,22 +152,18 @@ func certificateDue(cert *tls.Certificate, now time.Time) bool {
 	return !now.Before(leaf.NotAfter.Add(-window))
 }
 
-// Renew one certificate at a time. Both keys share the domain's order lock,
-// backoff and pause. A failed RSA order must retry the same key type.
-func (d *autoSSLDomain) renewalTarget(now time.Time) (*tls.Certificate, bool) {
-	if d.history.RetryRSA {
-		return d.rsaCert, true
+// Prefer the configured certificate for new connections. A valid cached
+// certificate from a different configuration can still serve compatible clients.
+func (d *autoSSLDomain) preferred(keyType string) (primary, fallback *tls.Certificate) {
+	if strings.HasPrefix(keyType, "rsa") {
+		return d.rsaCert, d.cert
 	}
-	if d.rsaCert != nil && (d.cert == nil || (d.history.Failures == 0 &&
-		certificateDue(d.rsaCert, now) && (!certificateDue(d.cert, now) ||
-		d.rsaCert.Leaf.NotAfter.Before(d.cert.Leaf.NotAfter)))) {
-		return d.rsaCert, true
-	}
-	return d.cert, false
+	return d.cert, d.rsaCert
 }
 
-func (d *autoSSLDomain) compatible(hello *tls.ClientHelloInfo, now time.Time) *tls.Certificate {
-	for _, cert := range []*tls.Certificate{d.cert, d.rsaCert} {
+func (d *autoSSLDomain) compatible(hello *tls.ClientHelloInfo, keyType string, now time.Time) *tls.Certificate {
+	primary, fallback := d.preferred(keyType)
+	for _, cert := range []*tls.Certificate{primary, fallback} {
 		if certificateValid(cert, now) && (len(hello.SupportedVersions) == 0 || hello.SupportsCertificate(cert) == nil) {
 			return cert
 		}
@@ -154,29 +171,19 @@ func (d *autoSSLDomain) compatible(hello *tls.ClientHelloInfo, now time.Time) *t
 	return nil
 }
 
-// An explicit RSA-only client may need its own certificate on the first
-// connection. Never create a second order just because RSA is supported.
-func rsaOnly(hello *tls.ClientHelloInfo) bool {
-	var rsaSuite, ecSuite, tls13, rsaSig, ecSig bool
-	for _, cs := range hello.CipherSuites {
-		switch cs {
-		case tls.TLS_AES_128_GCM_SHA256, tls.TLS_AES_256_GCM_SHA384, tls.TLS_CHACHA20_POLY1305_SHA256:
-			tls13 = true
-		default:
-			name := tls.CipherSuiteName(cs)
-			rsaSuite = rsaSuite || strings.HasPrefix(name, "TLS_ECDHE_RSA_")
-			ecSuite = ecSuite || strings.HasPrefix(name, "TLS_ECDHE_ECDSA_")
+// A settings change alone must not consume an order. Allow an explicit switch
+// now, otherwise use the configured key at renewal or the next scheduled retry.
+func (d *autoSSLDomain) needsOrder(now time.Time, keyType string, manual bool) bool {
+	primary, fallback := d.preferred(keyType)
+	if certificateValid(primary, now) {
+		if certificateKeyType(primary.Leaf) == keyType {
+			return certificateDue(primary, now)
 		}
+		// A different key size in the selected family still serves clients.
+		// A longer-lived certificate of another family must not delay renewal.
+		return manual || d.history.Failures > 0 || certificateDue(primary, now)
 	}
-	for _, sig := range hello.SignatureSchemes {
-		switch sig {
-		case tls.PSSWithSHA256, tls.PSSWithSHA384, tls.PSSWithSHA512, tls.PKCS1WithSHA256, tls.PKCS1WithSHA384, tls.PKCS1WithSHA512:
-			rsaSig = true
-		case tls.ECDSAWithP256AndSHA256:
-			ecSig = true
-		}
-	}
-	return (rsaSuite && !ecSuite && !tls13) || ((rsaSuite || tls13) && rsaSig && !ecSig)
+	return manual || d.history.Failures > 0 || certificateDue(fallback, now)
 }
 
 // One maintenance loop handles retries and renewals, including after restart.
@@ -204,14 +211,17 @@ func (s *autoSSLStore) scan() {
 			d := s.domain(name)
 			d.mu.Lock()
 			if d.cert != nil || d.rsaCert != nil || d.history.Failures > 0 {
-				d.start(s, name, false)
+				d.start(s, orderForHost(h), false)
 			}
 			d.mu.Unlock()
 		}
 		return s.ctx.Err() == nil
 	})
 	s.domains.Range(func(k, v any) bool {
-		if !active[k.(string)] && autoSSLHostPolicy(k.(string)) != nil {
+		if active[k.(string)] {
+			return true
+		}
+		if _, err := autoSSLHostPolicy(k.(string)); err != nil {
 			d := v.(*autoSSLDomain)
 			d.mu.Lock()
 			if d.done == nil {
@@ -225,7 +235,8 @@ func (s *autoSSLStore) scan() {
 
 func (s *autoSSLStore) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	name := strings.ToLower(hello.ServerName)
-	if err := autoSSLHostPolicy(name); err != nil {
+	order, err := autoSSLHostPolicy(name)
+	if err != nil {
 		return nil, err
 	}
 	d := s.domain(name)
@@ -237,11 +248,8 @@ func (s *autoSSLStore) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certific
 		}
 		return d.challenge, nil
 	}
-	cert := d.compatible(hello, time.Now())
-	if cert == nil && d.done == nil && d.rsaCert == nil && d.history.Failures == 0 && rsaOnly(hello) {
-		d.history.RetryRSA = true
-	}
-	d.start(s, name, false)
+	cert := d.compatible(hello, order.keyType, time.Now())
+	d.start(s, order, false)
 	// Renewals, including paused renewals, never displace a usable certificate.
 	if cert != nil {
 		return cert, nil
@@ -259,11 +267,11 @@ func (s *autoSSLStore) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certific
 		}
 		d.mu.Lock()
 	}
-	cert = d.compatible(hello, time.Now())
+	cert = d.compatible(hello, order.keyType, time.Now())
 	if cert == nil {
 		return nil, errors.New("automatic certificate unavailable, see host certificate status")
 	}
-	if err := autoSSLHostPolicy(name); err != nil {
+	if err := order.check(); err != nil {
 		return nil, err
 	}
 	return cert, nil
@@ -271,26 +279,25 @@ func (s *autoSSLStore) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certific
 
 // Caller holds d.mu. Only a manual request may bypass the automatic backoff
 // or failure limit. An issuer's Retry-After always takes precedence.
-func (d *autoSSLDomain) canStart(now time.Time, manual bool) bool {
+func (d *autoSSLDomain) canStart(now time.Time, keyType string, manual bool) bool {
 	h := d.history
-	target, _ := d.renewalTarget(now)
-	return d.done == nil && certificateDue(target, now) && now.Unix() >= h.RetryAfter &&
+	return d.done == nil && d.needsOrder(now, keyType, manual) && now.Unix() >= h.RetryAfter &&
 		(manual || (h.Failures < autoSSLFailureLimit && now.Unix() >= h.NextRetry))
 }
 
-func (d *autoSSLDomain) start(s *autoSSLStore, name string, manual bool) bool {
+func (d *autoSSLDomain) start(s *autoSSLStore, order autoSSLOrder, manual bool) bool {
 	now := time.Now()
-	if s.ctx.Err() != nil || !d.canStart(now, manual) {
+	if s.ctx.Err() != nil || !d.canStart(now, order.keyType, manual) {
 		return false
 	}
 	d.done = make(chan struct{})
 	d.history.LastAttempt = now.Unix()
-	_, useRSA := d.renewalTarget(now)
-	go d.run(s, name, manual, useRSA)
+	go d.run(s, order, manual)
 	return true
 }
 
-func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual, useRSA bool) {
+func (d *autoSSLDomain) run(s *autoSSLStore, order autoSSLOrder, manual bool) {
+	name := order.name
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Minute)
 	defer cancel()
 	publish := func(challenge *tls.Certificate) {
@@ -300,13 +307,16 @@ func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual, useRSA bool) {
 	}
 	var data []byte
 	var cert *tls.Certificate
-	err := autoSSLHostPolicy(name)
+	err := order.check()
 	if err == nil {
-		data, err = s.issue(ctx, name, useRSA, publish)
+		data, err = s.issue(ctx, order, publish)
 	}
 	if err == nil {
 		cert, err = parseAutoSSLCertificate(data, name)
-		if err == nil && (time.Now().Before(cert.Leaf.NotBefore) || !time.Now().Before(cert.Leaf.NotAfter)) {
+		if err == nil && certificateKeyType(cert.Leaf) != order.keyType {
+			err = errors.New("issued certificate does not match the requested key type")
+		}
+		if err == nil && !certificateValid(cert, time.Now()) {
 			err = errors.New("issued certificate is outside its validity period")
 		}
 	}
@@ -317,9 +327,10 @@ func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual, useRSA bool) {
 		close(d.done)
 		d.done = nil
 	}()
-	if s.ctx.Err() != nil || autoSSLHostPolicy(name) != nil {
+	if s.ctx.Err() != nil || order.check() != nil {
 		return
 	}
+	useRSA := strings.HasPrefix(order.keyType, "rsa")
 	if err == nil {
 		key := name
 		if useRSA {
@@ -336,7 +347,6 @@ func (d *autoSSLDomain) run(s *autoSSLStore, name string, manual, useRSA bool) {
 		d.history = certHistory{LastAttempt: d.history.LastAttempt}
 		logs.Info("AutoSSL %s: certificate valid until %s", name, cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
 	} else {
-		d.history.RetryRSA = useRSA
 		d.history.recordFailure(err, time.Now(), manual)
 		logs.Warn("AutoSSL %s: attempt %d: %v", name, d.history.Failures, err)
 	}

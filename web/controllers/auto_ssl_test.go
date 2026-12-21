@@ -38,3 +38,37 @@ func TestHostFormAutoSSL(t *testing.T) {
 		}
 	}
 }
+
+func TestHostFormAutoSSLKeyType(t *testing.T) {
+	previous := &file.Host{Id: 13, AutoSSL: true, AutoSSLKeyType: "ecdsa384"}
+	for _, tc := range []struct {
+		param string
+		want  string
+	}{
+		{"", "rsa2048"},
+		{"&auto_ssl_key_type=", "rsa2048"},
+		{"&auto_ssl_key_type=+%09+", "rsa2048"},
+		{"&auto_ssl_key_type=RSA2048", "rsa2048"},
+		{"&auto_ssl_key_type=rsa3072", "rsa3072"},
+		{"&auto_ssl_key_type=+RsA4096+", "rsa4096"},
+		{"&auto_ssl_key_type=ecdsa256", "ecdsa256"},
+		{"&auto_ssl_key_type=ECDSA384", "ecdsa384"},
+		{"&auto_ssl_key_type=bogus", "bogus"}, // rejected when saving, never silently defaulted
+	} {
+		for _, original := range []*file.Host{nil, previous} {
+			form := "scheme=https" + tc.param
+			if original == nil {
+				form += "&auto_ssl=1"
+			}
+			req := httptest.NewRequest("POST", "/", strings.NewReader(form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			controller := new(IndexController)
+			controller.Ctx = context.NewContext()
+			controller.Ctx.Reset(httptest.NewRecorder(), req)
+			h := controller.hostFromForm("test.example.org", "127.0.0.1:9000", original)
+			if !h.AutoSSL || h.AutoSSLKeyType != tc.want || previous.AutoSSLKeyType != "ecdsa384" {
+				t.Errorf("form %q original=%p got %q, want %q", form, original, h.AutoSSLKeyType, tc.want)
+			}
+		}
+	}
+}

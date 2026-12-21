@@ -178,23 +178,24 @@ type Health struct {
 }
 
 type Host struct {
-	Id           int
-	Host         string //host
-	HeaderChange string //header change
-	HostChange   string //host change
-	Location     string //url router
-	Remark       string //remark
-	Scheme       string //http https all
-	CertFilePath string
-	KeyFilePath  string
-	NoStore      bool
-	IsClose      bool
-	AutoHttps    bool // 自动https
-	AutoSSL      bool // 由服务端自动申请和续期证书
-	Flow         *Flow
-	Client       *Client
-	Target       *Target //目标
-	Health       `json:"-"`
+	Id             int
+	Host           string //host
+	HeaderChange   string //header change
+	HostChange     string //host change
+	Location       string //url router
+	Remark         string //remark
+	Scheme         string //http https all
+	CertFilePath   string
+	KeyFilePath    string
+	NoStore        bool
+	IsClose        bool
+	AutoHttps      bool   // 自动https
+	AutoSSL        bool   // 由服务端自动申请和续期证书
+	AutoSSLKeyType string `json:",omitempty"` // 自动证书的密钥算法和位数
+	Flow           *Flow
+	Client         *Client
+	Target         *Target //目标
+	Health         `json:"-"`
 	sync.RWMutex
 }
 
@@ -208,7 +209,8 @@ func (h *Host) WithClosed(closed bool) *Host {
 		Location: h.Location, Remark: h.Remark, Scheme: h.Scheme,
 		CertFilePath: h.CertFilePath, KeyFilePath: h.KeyFilePath,
 		NoStore: h.NoStore, IsClose: closed, AutoHttps: h.AutoHttps, AutoSSL: h.AutoSSL,
-		Flow: h.Flow, Client: h.Client, Target: h.Target,
+		AutoSSLKeyType: h.AutoSSLKeyType,
+		Flow:           h.Flow, Client: h.Client, Target: h.Target,
 		Health: Health{HealthRemoveArr: append([]string(nil), h.HealthRemoveArr...)},
 	}
 }

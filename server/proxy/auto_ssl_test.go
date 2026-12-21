@@ -91,6 +91,163 @@ func testRSAKeyPair(t *testing.T, name string, expiry time.Time) []byte {
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
 }
 
+func TestAutoSSLKeyGeneration(t *testing.T) {
+	for _, want := range []string{"rsa2048", "rsa3072", "rsa4096", "ecdsa256", "ecdsa384"} {
+		t.Run(want, func(t *testing.T) {
+			key, err := generateCertificateKey(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: []string{"key.example.org"}}, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, err := x509.ParseCertificateRequest(csr)
+			if err != nil || req.CheckSignature() != nil {
+				t.Fatal("invalid CSR")
+			}
+			if got := certificateKeyType(&x509.Certificate{PublicKey: req.PublicKey}); got != want {
+				t.Fatalf("CSR uses %s, want %s", got, want)
+			}
+		})
+	}
+	if _, err := generateCertificateKey("bogus"); err == nil {
+		t.Fatal("unsupported key type silently accepted")
+	}
+}
+
+func TestAutoSSLKeySizeRenewalWindow(t *testing.T) {
+	now := time.Now()
+	h, dir := testAutoSSLDomain(t, "resize.example.org")
+	h.AutoSSLKeyType = "rsa3072"
+	s := newAutoSSLStore(dir)
+	activeAutoSSL.Store(s)
+	for name, data := range map[string][]byte{
+		h.Host:          testAutoSSLPEM(t, h.Host, now.Add(30*24*time.Hour)),
+		h.Host + "+rsa": testRSAKeyPair(t, h.Host, now.Add(2*time.Hour)),
+	} {
+		if err := s.cache.Put(t.Context(), name, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var calls atomic.Int32
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != "rsa3072" {
+			t.Errorf("unexpected size for renewal %s", order.keyType)
+		}
+		calls.Add(1)
+		return nil, errors.New("test renewal")
+	}
+	s.scan()
+	d := s.domain(h.Host)
+	waitAutoSSL(t, d)
+	if calls.Load() != 1 || !HostCertificateStatus(h).KeyChangePending {
+		t.Fatal("long-lived ECDSA fallback delayed the RSA renewal")
+	}
+}
+
+func TestAutoSSLChangeKey(t *testing.T) {
+	h, dir := testAutoSSLDomain(t, "change.example.org")
+	s := newAutoSSLStore(dir)
+	activeAutoSSL.Store(s)
+	now := time.Now()
+	ec := testAutoSSLPEM(t, h.Host, now.Add(40*24*time.Hour))
+	if err := s.cache.Put(t.Context(), h.Host, ec); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	rsaData := testRSAKeyPair(t, h.Host, now.Add(80*24*time.Hour))
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != "rsa2048" {
+			t.Errorf("unexpected key type %s", order.keyType)
+		}
+		calls.Add(1)
+		return rsaData, nil
+	}
+
+	// Old hosts may only have a valid EC certificate and no configured type.
+	hello := &tls.ClientHelloInfo{ServerName: h.Host}
+	s.scan()
+	cert, err := s.getCertificate(hello)
+	if err != nil || cert.Leaf.PublicKeyAlgorithm != x509.ECDSA {
+		t.Fatalf("did not retain previous certificate: %v", err)
+	}
+	waitAutoSSL(t, s.domain(h.Host))
+	st := HostCertificateStatus(h)
+	if st.State != "valid" || st.AutoSSLKeyType != "rsa2048" || !st.KeyChangePending ||
+		!st.CanRetry || st.Certificates[0].KeyType != "ecdsa256" || calls.Load() != 0 {
+		t.Fatalf("upgrade triggered a new order or misreported cache: %+v", st)
+	}
+	if err := RetryHostCertificate(h); err != nil {
+		t.Fatal(err)
+	}
+	waitAutoSSL(t, s.domain(h.Host))
+	cert, err = s.getCertificate(hello)
+	if err != nil || certificateKeyType(cert.Leaf) != "rsa2048" || calls.Load() != 1 {
+		t.Fatalf("did not prefer requested RSA key: %v", err)
+	}
+	if st = HostCertificateStatus(h); st.KeyChangePending || st.CanRetry || len(st.Certificates) != 2 {
+		t.Fatalf("unnecessary second order: %+v", st)
+	}
+	if err := RetryHostCertificate(h); err == nil {
+		t.Fatal("allowed reissuing the same fresh certificate")
+	}
+	// Same algorithm with a different size also requires a new certificate.
+	next := h.WithClosed(false)
+	next.AutoSSLKeyType = "rsa3072"
+	file.GetDb().JsonDb.Hosts.Store(next.Id, next)
+	if st = HostCertificateStatus(next); !st.CanRetry || !st.KeyChangePending {
+		t.Fatalf("overlooked a change in RSA key size: %+v", st)
+	}
+	// The old order must fail closed even if an issuer supplies mismatched data.
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != "rsa3072" {
+			t.Error("incorrect requested size")
+		}
+		return rsaData, nil
+	}
+	if err := RetryHostCertificate(next); err != nil {
+		t.Fatal(err)
+	}
+	waitAutoSSL(t, s.domain(h.Host))
+	if st = HostCertificateStatus(next); st.Failures != 1 || !st.KeyChangePending || st.State != "backoff" {
+		t.Fatalf("installed a certificate of the wrong size: %+v", st)
+	}
+	if cert, err = s.getCertificate(hello); err != nil || certificateKeyType(cert.Leaf) != "rsa2048" {
+		t.Fatal("lost valid fallback after a failed replacement")
+	}
+}
+
+func TestAutoSSLOrderChangedDuringIssuance(t *testing.T) {
+	h, dir := testAutoSSLDomain(t, "stale.example.org")
+	h.AutoSSLKeyType = "ecdsa256"
+	s := newAutoSSLStore(dir)
+	activeAutoSSL.Store(s)
+	data := testAutoSSLPEM(t, h.Host, time.Now().Add(72*time.Hour))
+	next := h.WithClosed(false)
+	next.AutoSSLKeyType = "ecdsa384"
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != "ecdsa256" {
+			t.Errorf("order uses %s", order.keyType)
+		}
+		file.GetDb().JsonDb.Hosts.Store(h.Id, next)
+		return data, nil
+	}
+	if err := RetryHostCertificate(h); err != nil {
+		t.Fatal(err)
+	}
+	waitAutoSSL(t, s.domain(h.Host))
+	if st := HostCertificateStatus(next); st.State != "pending" || st.Failures != 0 || st.ExpiresAt != 0 {
+		t.Fatalf("installed or counted a stale order: %+v", st)
+	}
+	if _, err := s.cache.Get(t.Context(), h.Host); err == nil {
+		t.Fatal("persisted a stale certificate")
+	}
+	if err := RetryHostCertificate(h); err == nil {
+		t.Fatal("accepted a stale host configuration")
+	}
+}
+
 func TestAutoSSLDualCacheAndRenewal(t *testing.T) {
 	h, dir := testAutoSSLDomain(t, "dual.example.org")
 	s := newAutoSSLStore(dir)
@@ -116,8 +273,8 @@ func TestAutoSSLDualCacheAndRenewal(t *testing.T) {
 	ecHello := hello(tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
 	rsaHello := hello(tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
 	var orders atomic.Int32
-	s.issue = func(_ context.Context, _ string, useRSA bool, _ func(*tls.Certificate)) ([]byte, error) {
-		if !useRSA {
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != file.AutoSSLKeyRSA2048 {
 			t.Error("attempted to replace fresh ECDSA certificate")
 		}
 		orders.Add(1)
@@ -142,8 +299,8 @@ func TestAutoSSLDualCacheAndRenewal(t *testing.T) {
 	s = newAutoSSLStore(dir)
 	activeAutoSSL.Store(s)
 	freshRSA := testRSAKeyPair(t, h.Host, now.Add(60*24*time.Hour))
-	s.issue = func(_ context.Context, _ string, useRSA bool, _ func(*tls.Certificate)) ([]byte, error) {
-		if !useRSA {
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != file.AutoSSLKeyRSA2048 {
 			t.Error("retry lost the RSA target")
 		}
 		return freshRSA, nil
@@ -169,8 +326,8 @@ func TestAutoSSLRSAFirstHandshake(t *testing.T) {
 	activeAutoSSL.Store(s)
 	data := testRSAKeyPair(t, h.Host, time.Now().Add(90*24*time.Hour))
 	var calls atomic.Int32
-	s.issue = func(_ context.Context, _ string, useRSA bool, _ func(*tls.Certificate)) ([]byte, error) {
-		if !useRSA {
+	s.issue = func(_ context.Context, order autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
+		if order.keyType != file.AutoSSLKeyRSA2048 {
 			t.Error("missing requested RSA certificate")
 		}
 		calls.Add(1)
@@ -195,7 +352,7 @@ func TestAutoSSLFailurePauseAndRetry(t *testing.T) {
 	s := newAutoSSLStore(dir)
 	activeAutoSSL.Store(s)
 	var calls atomic.Int32
-	fail := func(context.Context, string, bool, func(*tls.Certificate)) ([]byte, error) {
+	fail := func(context.Context, autoSSLOrder, func(*tls.Certificate)) ([]byte, error) {
 		calls.Add(1)
 		return nil, errors.New("validation\nfailed")
 	}
@@ -255,9 +412,9 @@ func TestAutoSSLFailurePauseAndRetry(t *testing.T) {
 	d.mu.Lock()
 	d.history.RetryAfter = 0
 	d.mu.Unlock()
-	data := testAutoSSLPEM(t, h.Host, time.Now().Add(48*time.Hour))
+	data := testRSAKeyPair(t, h.Host, time.Now().Add(48*time.Hour))
 	started, release := make(chan struct{}), make(chan struct{})
-	s.issue = func(ctx context.Context, _ string, _ bool, _ func(*tls.Certificate)) ([]byte, error) {
+	s.issue = func(ctx context.Context, _ autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
 		calls.Add(1)
 		close(started)
 		select {
@@ -313,7 +470,7 @@ func TestAutoSSLFailedRenewalKeepsCertificate(t *testing.T) {
 	d := s.domain(h.Host)
 	d.history.Failures = autoSSLFailureLimit - 1
 	var calls atomic.Int32
-	s.issue = func(context.Context, string, bool, func(*tls.Certificate)) ([]byte, error) {
+	s.issue = func(context.Context, autoSSLOrder, func(*tls.Certificate)) ([]byte, error) {
 		calls.Add(1)
 		return nil, errors.New("renewal failed")
 	}
@@ -348,7 +505,7 @@ func TestAutoSSLBackoffAndRateLimit(t *testing.T) {
 		Header: http.Header{"Retry-After": []string{"7200"}}}
 	history.recordFailure(limited, now, false)
 	d := &autoSSLDomain{history: history}
-	if d.canStart(now.Add(time.Hour), true) || !d.canStart(now.Add(3*time.Hour), true) || d.canStart(now.Add(3*time.Hour), false) {
+	if d.canStart(now.Add(time.Hour), file.AutoSSLKeyRSA2048, true) || !d.canStart(now.Add(3*time.Hour), file.AutoSSLKeyRSA2048, true) || d.canStart(now.Add(3*time.Hour), file.AutoSSLKeyRSA2048, false) {
 		t.Fatalf("rate limit or pause bypassed: %+v", history)
 	}
 	for _, header := range []string{"7200", now.Add(2 * time.Hour).UTC().Format(http.TimeFormat)} {
@@ -396,7 +553,7 @@ func TestAutoSSLConcurrentHandshakes(t *testing.T) {
 	activeAutoSSL.Store(s)
 	var attempts atomic.Int32
 	started, unblock := make(chan struct{}, 1), make(chan struct{})
-	s.issue = func(ctx context.Context, _ string, _ bool, _ func(*tls.Certificate)) ([]byte, error) {
+	s.issue = func(ctx context.Context, _ autoSSLOrder, _ func(*tls.Certificate)) ([]byte, error) {
 		attempts.Add(1)
 		select {
 		case started <- struct{}{}:
@@ -444,6 +601,7 @@ func TestAutoSSLConcurrentHandshakes(t *testing.T) {
 
 func TestAutoSSLStorageFailure(t *testing.T) {
 	h, dir := testAutoSSLDomain(t, "storage.example.org")
+	h.AutoSSLKeyType = file.AutoSSLKeyECDSA256
 	s := newAutoSSLStore(dir)
 	activeAutoSSL.Store(s)
 	// A damaged history must not silently re-enable automatic issuance.
@@ -459,7 +617,7 @@ func TestAutoSSLStorageFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := testAutoSSLPEM(t, h.Host, time.Now().Add(24*time.Hour))
-	s.issue = func(context.Context, string, bool, func(*tls.Certificate)) ([]byte, error) { return data, nil }
+	s.issue = func(context.Context, autoSSLOrder, func(*tls.Certificate)) ([]byte, error) { return data, nil }
 	if err := RetryHostCertificate(h); err != nil {
 		t.Fatal(err)
 	}

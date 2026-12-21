@@ -30,6 +30,8 @@ func TestAutoSSLValidation(t *testing.T) {
 	db := newTestDb(t)
 	for _, h := range []*Host{
 		{Host: "site.example.com", Scheme: "http", AutoSSL: true},
+		{Host: "site.example.com", Scheme: "https", AutoSSL: true, AutoSSLKeyType: "rsa1024"},
+		{Host: "site.example.com", Scheme: "all", AutoSSL: true, AutoSSLKeyType: "unsupported"},
 		{Host: "*.example.com", Scheme: "all", AutoSSL: true},
 		{Host: "site.example.com", Scheme: "https", AutoSSL: true, NoStore: true},
 	} {
@@ -50,8 +52,12 @@ func TestAutoSSLPersistenceAndRouteConflicts(t *testing.T) {
 	if err := db.NewHost(auto); err != nil {
 		t.Fatal(err)
 	}
-	if auto.Host != "web.example.com" || auto.CertFilePath != "" || auto.KeyFilePath != "" {
+	if auto.Host != "web.example.com" || auto.AutoSSLKeyType != AutoSSLKeyRSA2048 || auto.CertFilePath != "" || auto.KeyFilePath != "" {
 		t.Fatal("automatic mode should normalize the name and drop manual certificate settings")
+	}
+	other := &Host{Host: "WEB.example.com", Client: c, Location: "/other", Scheme: "all", AutoSSL: true, AutoSSLKeyType: "rsa3072"}
+	if err := db.NewHost(other); err == nil {
+		t.Fatal("multiple active paths for one SNI must agree on key type and size")
 	}
 	httpOnly := &Host{Host: auto.Host, Client: c, Scheme: "http"}
 	if err := db.NewHost(httpOnly); err != nil {
@@ -79,7 +85,7 @@ func TestAutoSSLPersistenceAndRouteConflicts(t *testing.T) {
 	reloaded.Clients.Store(c.Id, c)
 	reloaded.LoadHostFromJsonFile()
 	h, err := (&DbUtils{JsonDb: reloaded}).GetHostById(auto.Id)
-	if err != nil || !h.IsClose || !h.AutoSSL {
+	if err != nil || !h.IsClose || !h.AutoSSL || h.AutoSSLKeyType != AutoSSLKeyRSA2048 {
 		t.Fatalf("lost automatic mode or stopped status after reload: %v, %v", h, err)
 	}
 	updated := manual.WithClosed(false)
@@ -89,6 +95,35 @@ func TestAutoSSLPersistenceAndRouteConflicts(t *testing.T) {
 	}
 	if err := db.UpdateHost(stopped, stopped.WithClosed(false)); err != nil {
 		t.Fatalf("multiple automatic HTTPS routes with distinct paths should be allowed: %v", err)
+	}
+}
+
+func TestAutoSSLKeyTypePersistence(t *testing.T) {
+	db := newTestDb(t)
+	c := newTestClient()
+	c.Id = 1
+	h := &Host{Host: "ec.example.com", Scheme: "all", AutoSSL: true, Client: c, AutoSSLKeyType: " ECDSA384 "}
+	if err := db.NewHost(h); err != nil {
+		t.Fatal(err)
+	}
+	stopped := h.WithClosed(true)
+	if err := db.UpdateHost(h, stopped); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := NewJsonDb(db.JsonDb.RunPath)
+	reloaded.Clients.Store(c.Id, c)
+	reloaded.LoadHostFromJsonFile()
+	got, err := (&DbUtils{JsonDb: reloaded}).GetHostById(h.Id)
+	if err != nil || !got.IsClose || got.AutoSSLKeyType != AutoSSLKeyECDSA384 {
+		t.Fatalf("lost selected algorithm after stop and reload: %+v, %v", got, err)
+	}
+	next := stopped.WithClosed(false)
+	next.AutoSSLKeyType = "unknown"
+	if err := db.UpdateHost(stopped, next); err == nil {
+		t.Fatal("invalid type accepted")
+	}
+	if after, err := db.GetHostById(h.Id); err != nil || after != stopped || after.AutoSSLKeyType != AutoSSLKeyECDSA384 {
+		t.Fatal("invalid edit changed existing host")
 	}
 }
 

@@ -57,6 +57,19 @@
                             </select>
                         </div>
                     </div>
+                    <div class="form-group" id="auto_ssl_key_group" style="display:none">
+                        <label class="control-label font-bold" for="auto_ssl_key_type" langtag="word-certkeytype"></label>
+                        <div class="col-sm-10">
+                            <select id="auto_ssl_key_type" class="form-control" name="auto_ssl_key_type" aria-describedby="auto_ssl_key_hint" disabled>
+                                <option value="rsa2048">RSA 2048</option>
+                                <option value="rsa3072">RSA 3072</option>
+                                <option value="rsa4096">RSA 4096</option>
+                                <option value="ecdsa256">ECDSA P-256</option>
+                                <option value="ecdsa384">ECDSA P-384</option>
+                            </select>
+                            <small id="auto_ssl_key_hint" class="help-block" langtag="info-certkeytype"></small>
+                        </div>
+                    </div>
                     <div class="form-group span-full" id="auto_ssl_help" style="display:none">
                         <span langtag="info-autossl"></span>
                         <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer" langtag="info-autosslterms"></a>
@@ -135,7 +148,7 @@
         </div>
     </div>
 </div>
-<script src="{{.web_base_url}}/static/js/host-https.js?v={{.version}}"></script>
+<script src="{{.web_base_url}}/static/js/host-https.js?v={{.version}}-2"></script>
 <script>
     $(getClientList);
 

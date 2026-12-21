@@ -6,7 +6,8 @@ $(function () {
         var automatic = https && $("#auto_ssl").val() === "1";
         $("#https_section, #cert_mode").toggle(https);
         $("#AutoHttps").toggle(scheme === "all");
-        $("#auto_ssl_help").toggle(automatic);
+        $("#auto_ssl_help, #auto_ssl_key_group").toggle(automatic);
+        $("#auto_ssl_key_type").prop("disabled", !automatic);
         $("#cert_file, #key_file").toggle(https && !automatic);
         $("#pemText, #pemKey").prop("disabled", automatic);
     }

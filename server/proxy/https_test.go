@@ -35,7 +35,7 @@ func TestAutoSSLRenewalPolicy(t *testing.T) {
 	attempt := func(wantAllowed bool) {
 		t.Helper()
 		before := calls.Load()
-		ctx := context.WithValue(t.Context(), orderHostKey{}, domain)
+		ctx := context.WithValue(t.Context(), orderHostKey{}, autoSSLOrder{domain, file.AutoSSLKeyRSA2048})
 		req, err := http.NewRequestWithContext(ctx, "GET", ca.URL, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -49,6 +49,10 @@ func TestAutoSSLRenewalPolicy(t *testing.T) {
 		}
 	}
 	attempt(true)
+	otherKey := h.WithClosed(false)
+	otherKey.AutoSSLKeyType = file.AutoSSLKeyECDSA384
+	db.JsonDb.Hosts.Store(h.Id, otherKey)
+	attempt(false)
 	db.JsonDb.Hosts.Store(h.Id, h.WithClosed(true))
 	attempt(false)
 	db.JsonDb.Hosts.Store(h.Id, &file.Host{Id: h.Id, Host: domain, Scheme: "https"})
@@ -226,7 +230,7 @@ func TestAutoSSLHandshake(t *testing.T) {
 		t.Fatal("the first HTTPS handshake did not contact the ACME directory")
 	}
 	db.JsonDb.Hosts.Delete(id)
-	if err := autoSSLHostPolicy(name); err == nil {
+	if _, err := autoSSLHostPolicy(name); err == nil {
 		t.Fatal("still authorizing a deleted host")
 	}
 }

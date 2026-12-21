@@ -453,6 +453,10 @@ func (s *IndexController) hostFromForm(host, target string, previous *file.Host)
 	}
 	// Preserve the mode when an older API client omits the new option on edit.
 	h.AutoSSL = s.GetBoolNoErr("auto_ssl", previous != nil && previous.AutoSSL && h.Scheme != "http")
+	if h.AutoSSL {
+		// Create and edit share the same default, including an empty form value.
+		h.AutoSSLKeyType = file.NormalizeAutoSSLKeyType(s.GetString("auto_ssl_key_type"))
+	}
 	if h.Scheme == "http" {
 		h.AutoHttps = false
 	}

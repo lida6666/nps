@@ -328,6 +328,26 @@
 		<zh-CN>自动申请并续期（Let's Encrypt）</zh-CN>
 		<en-US>Automatic (Let's Encrypt)</en-US>
 	</lang>
+	<lang id="word-certkeytype">
+		<zh-CN>证书密钥算法</zh-CN>
+		<en-US>Certificate key type</en-US>
+	</lang>
+	<lang id="info-certkeytype">
+		<zh-CN>默认 RSA 2048。更改后在下次申请或续期时生效，也可在主机详情中立即换发。</zh-CN>
+		<en-US>RSA 2048 by default. The next request or renewal uses this key type. You can also reissue from host details.</en-US>
+	</lang>
+	<lang id="cert-keytype">
+		<zh-CN>申请算法</zh-CN>
+		<en-US>Requested key type</en-US>
+	</lang>
+	<lang id="cert-keypending">
+		<zh-CN>现有证书仍有效。下次续期将使用所选算法，点击「立即换发」可提前切换。</zh-CN>
+		<en-US>The current certificate is still valid. The new key type will take effect at renewal. Choose Reissue now to switch earlier.</en-US>
+	</lang>
+	<lang id="cert-reissue">
+		<zh-CN>立即换发</zh-CN>
+		<en-US>Reissue now</en-US>
+	</lang>
 	<lang id="word-autosslbadge">
 		<zh-CN>自动 SSL</zh-CN>
 		<en-US>Auto SSL</en-US>
@@ -1073,6 +1093,14 @@
 		<lang id="automaticsslrequiresavaliddomainnamewithoutwildcards">
 			<zh-CN>请输入有效的公网域名，不支持 IP 地址或泛域名。国际化域名请使用 Punycode。</zh-CN>
 			<en-US>Enter a valid public domain name without wildcards or an IP address. Use Punycode for internationalized domains.</en-US>
+		</lang>
+		<lang id="unsupportedautomaticsslkeytype">
+			<zh-CN>不支持该证书密钥算法。请选择 RSA 2048、3072、4096 或 ECDSA P-256、P-384。</zh-CN>
+			<en-US>Choose RSA 2048, 3072, 4096 or ECDSA P-256, P-384.</en-US>
+		</lang>
+		<lang id="allhttpsroutesforthisdomainmustusethesameautomaticsslkeytype">
+			<zh-CN>同一域名下已启用的 HTTPS 路由必须使用相同的证书密钥算法。</zh-CN>
+			<en-US>All active HTTPS routes for this domain must use the same certificate key type.</en-US>
 		</lang>
 		<lang id="allhttpsroutesforthisdomainmustusethesamecertificatemode">
 			<zh-CN>同一域名下的所有 HTTPS 路由必须使用相同的证书模式。</zh-CN>

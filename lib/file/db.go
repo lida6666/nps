@@ -225,6 +225,10 @@ func (s *DbUtils) hostConflict(h *Host) (err error) {
 			err = errors.New("all HTTPS routes for this domain must use the same certificate mode")
 			return false
 		}
+		if v.AutoSSL && h.AutoSSL && NormalizeAutoSSLKeyType(v.AutoSSLKeyType) != NormalizeAutoSSLKeyType(h.AutoSSLKeyType) {
+			err = errors.New("all HTTPS routes for this domain must use the same automatic SSL key type")
+			return false
+		}
 		if normalizeHostLocation(h.Location) == normalizeHostLocation(v.Location) && (v.Scheme == "all" || v.Scheme == h.Scheme || h.Scheme == "all") {
 			err = ErrHostExists
 			return false

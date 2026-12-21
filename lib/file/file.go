@@ -87,6 +87,9 @@ func (s *JsonDb) LoadHostFromJsonFile() {
 		if post.Client, err = s.GetClient(post.Client.Id); err != nil {
 			return
 		}
+		if post.AutoSSL {
+			post.AutoSSLKeyType = NormalizeAutoSSLKeyType(post.AutoSSLKeyType)
+		}
 		s.Hosts.Store(post.Id, post)
 		if post.Id > int(s.HostIncreaseId) {
 			s.HostIncreaseId = int32(post.Id)

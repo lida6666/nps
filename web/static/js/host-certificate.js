@@ -27,6 +27,10 @@ function showHostCertificate(panel, row) {
         return new Date(seconds * 1000).toLocaleString();
     }
 
+    function keyLabel(value) {
+        return value.replace(/^rsa(\d+)$/, 'RSA $1').replace(/^ecdsa(\d+)$/, 'ECDSA P-$1');
+    }
+
     function render(state) {
         var busy = state.State === 'issuing' || state.State === 'renewing';
         var colors = {
@@ -39,10 +43,14 @@ function showHostCertificate(panel, row) {
         facts.empty();
         validity.empty();
         notes.empty();
+        if (state.AutoSSLKeyType) field('keytype', keyLabel(state.AutoSSLKeyType));
+        if (state.KeyChangePending && state.State === 'valid') {
+            $('<p langtag="cert-keypending">').appendTo(notes);
+        }
         var certs = state.Certificates || (state.ExpiresAt ? [state] : []);
         $.each(certs, function (_, cert) {
             var line = $('<div class="cert-line">').appendTo(validity);
-            if (cert.Algorithm) $('<strong>').text(cert.Algorithm).appendTo(line);
+            if (cert.KeyType || cert.Algorithm) $('<strong>').text(keyLabel(cert.KeyType || cert.Algorithm)).appendTo(line);
             var days = field('remaining', cert.DaysLeft, line);
             days.append(' ').append($('<span langtag="cert-days">'));
             if (cert.DaysLeft <= 7) days.addClass('text-danger');
@@ -66,7 +74,9 @@ function showHostCertificate(panel, row) {
         var cooldown = state.RetryAfter * 1000 - Date.now();
         var waiting = !state.CanRetry && !busy && cooldown > 0 && state.State !== 'stopped';
         if (waiting) field('available', date(state.RetryAfter));
-        retry.attr('langtag', state.State === 'pending' ? 'cert-apply' : 'cert-retry')
+        var action = state.State === 'pending' ? 'cert-apply' : 'cert-retry';
+        if (state.KeyChangePending && state.State === 'valid') action = 'cert-reissue';
+        retry.attr('langtag', action)
             .toggle(!!state.CanRetry || waiting).prop('disabled', !state.CanRetry);
         $('body').setLang('.host-cert-panel');
 

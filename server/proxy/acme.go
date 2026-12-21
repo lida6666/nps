@@ -16,18 +16,19 @@ import (
 	"strings"
 	"time"
 
+	"ehang.io/nps/lib/file"
 	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 )
 
-// Each order carries the DNS name through the ACME client's requests. A host
+// Each order carries the DNS name and requested key type. A host
 // can be stopped or edited during validation, even between two polls.
 type orderHostKey struct{}
 type autoSSLTransport struct{ next http.RoundTripper }
 
 func (t autoSSLTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	name, _ := r.Context().Value(orderHostKey{}).(string)
-	if err := autoSSLHostPolicy(name); err != nil {
+	order, _ := r.Context().Value(orderHostKey{}).(autoSSLOrder)
+	if err := order.check(); err != nil {
 		if r.Body != nil {
 			r.Body.Close()
 		}
@@ -93,10 +94,31 @@ func loadACMEAccount(ctx context.Context, cache autocert.Cache) (*ecdsa.PrivateK
 	return priv, nil
 }
 
+func generateCertificateKey(keyType string) (crypto.Signer, error) {
+	switch keyType {
+	case file.AutoSSLKeyRSA2048:
+		return rsa.GenerateKey(rand.Reader, 2048)
+	case file.AutoSSLKeyRSA3072:
+		return rsa.GenerateKey(rand.Reader, 3072)
+	case file.AutoSSLKeyRSA4096:
+		return rsa.GenerateKey(rand.Reader, 4096)
+	case file.AutoSSLKeyECDSA256:
+		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case file.AutoSSLKeyECDSA384:
+		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	default:
+		return nil, errors.New("unsupported automatic SSL key type")
+	}
+}
+
 // Use the ACME client directly: autocert.Manager owns independent renewal
 // timers, which cannot be paused or reliably counted by the management UI.
-func (s *autoSSLStore) obtain(ctx context.Context, name string, useRSA bool, publish func(*tls.Certificate)) ([]byte, error) {
-	ctx = context.WithValue(ctx, orderHostKey{}, name)
+func (s *autoSSLStore) obtain(ctx context.Context, request autoSSLOrder, publish func(*tls.Certificate)) ([]byte, error) {
+	if err := request.check(); err != nil {
+		return nil, err
+	}
+	name := request.name
+	ctx = context.WithValue(ctx, orderHostKey{}, request)
 	client, err := s.acmeClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ACME account: %w", err)
@@ -119,12 +141,7 @@ func (s *autoSSLStore) obtain(ctx context.Context, name string, useRSA bool, pub
 	if order.Status != acme.StatusReady || order.FinalizeURL == "" {
 		return nil, fmt.Errorf("unexpected ACME order status %q", order.Status)
 	}
-	var key crypto.Signer
-	if useRSA {
-		key, err = rsa.GenerateKey(rand.Reader, 2048)
-	} else {
-		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	}
+	key, err := generateCertificateKey(request.keyType)
 	if err != nil {
 		return nil, err
 	}

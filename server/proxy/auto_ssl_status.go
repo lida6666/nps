@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"crypto/ecdsa"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -9,6 +11,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 // CertificateExpiry describes public leaf metadata only.
 type CertificateExpiry struct {
 	Algorithm string
+	KeyType   string `json:",omitempty"`
 	ExpiresAt int64
 	DaysLeft  int
 }
@@ -26,18 +30,31 @@ type CertificateExpiry struct {
 // This is deliberately separate from the private key and the ACME challenge.
 type CertificateStatus struct {
 	certHistory
-	Certificates []CertificateExpiry `json:",omitempty"`
-	State        string
-	ExpiresAt    int64
-	DaysLeft     int
-	FailureLimit int
-	CanRetry     bool
-	Paused       bool
+	AutoSSLKeyType   string              `json:",omitempty"`
+	KeyChangePending bool                `json:",omitempty"`
+	Certificates     []CertificateExpiry `json:",omitempty"`
+	State            string
+	ExpiresAt        int64
+	DaysLeft         int
+	FailureLimit     int
+	CanRetry         bool
+	Paused           bool
+}
+
+func certificateKeyType(cert *x509.Certificate) string {
+	switch pub := cert.PublicKey.(type) {
+	case *rsa.PublicKey:
+		return "rsa" + strconv.Itoa(pub.N.BitLen())
+	case *ecdsa.PublicKey:
+		return "ecdsa" + strconv.Itoa(pub.Curve.Params().BitSize)
+	}
+	return ""
 }
 
 func (st *CertificateStatus) expiry(cert *x509.Certificate, now time.Time) {
 	item := CertificateExpiry{
 		Algorithm: cert.PublicKeyAlgorithm.String(),
+		KeyType:   certificateKeyType(cert),
 		ExpiresAt: cert.NotAfter.Unix(),
 		DaysLeft:  max(0, int(math.Ceil(cert.NotAfter.Sub(now).Hours()/24))),
 	}
@@ -75,32 +92,42 @@ func HostCertificateStatus(h *file.Host) CertificateStatus {
 	if !h.AutoSSL {
 		return manualCertificateStatus(h, now)
 	}
+	order := orderForHost(h)
+	st := CertificateStatus{AutoSSLKeyType: order.keyType}
+	if !file.ValidAutoSSLHost(h.Host) || h.NoStore || !file.ValidAutoSSLKeyType(order.keyType) {
+		st.State = "invalid"
+		return st
+	}
 	s := activeAutoSSL.Load()
 	if s == nil || s.ctx.Err() != nil {
-		return CertificateStatus{State: "unavailable"}
+		st.State = "unavailable"
+		return st
 	}
-	if !file.ValidAutoSSLHost(h.Host) || h.NoStore {
-		return CertificateStatus{State: "invalid"}
-	}
-	d := s.domain(strings.ToLower(h.Host))
+	d := s.domain(order.name)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	st := CertificateStatus{certHistory: d.history, FailureLimit: autoSSLFailureLimit}
+	st.certHistory, st.FailureLimit = d.history, autoSSLFailureLimit
 	st.Paused = st.Failures >= autoSSLFailureLimit
-	// Report the earliest expiry in use, including inherited RSA certificates.
+	// An expired fallback must not make a valid replacement show zero days.
+	valid := d.valid(now)
+	st.KeyChangePending = valid
 	for _, cert := range []*tls.Certificate{d.cert, d.rsaCert} {
-		if cert != nil {
-			st.expiry(cert.Leaf, now)
+		if cert == nil || (valid && !certificateValid(cert, now)) {
+			continue
+		}
+		st.expiry(cert.Leaf, now)
+		if certificateKeyType(cert.Leaf) == order.keyType {
+			st.KeyChangePending = false
 		}
 	}
-	st.CanRetry = !h.IsClose && d.canStart(now, true)
+	st.CanRetry = !h.IsClose && d.canStart(now, order.keyType, true)
 	switch {
 	case h.IsClose:
 		st.State = "stopped"
 		st.NextRetry = 0
 	case d.done != nil:
 		st.State = "issuing"
-		if d.valid(now) {
+		if valid {
 			st.State = "renewing"
 		}
 		st.NextRetry = 0
@@ -108,7 +135,7 @@ func HostCertificateStatus(h *file.Host) CertificateStatus {
 		st.State = "paused"
 	case st.Failures > 0:
 		st.State = "backoff"
-	case d.valid(now):
+	case valid:
 		st.State = "valid"
 	case d.cert != nil || d.rsaCert != nil:
 		st.State = "expired"
@@ -125,14 +152,14 @@ func RetryHostCertificate(h *file.Host) error {
 	if s == nil || s.ctx.Err() != nil {
 		return errors.New("HTTPS listener is unavailable")
 	}
-	name := strings.ToLower(h.Host)
-	if !canAutoSSL(h, name) || autoSSLHostPolicy(name) != nil {
+	order := orderForHost(h)
+	if !canAutoSSL(h, order.name) || order.check() != nil {
 		return errors.New("automatic SSL host is not active")
 	}
-	d := s.domain(name)
+	d := s.domain(order.name)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.start(s, name, true) {
+	if !d.start(s, order, true) {
 		return errors.New("certificate retry is not available yet")
 	}
 	return nil

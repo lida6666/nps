@@ -8,6 +8,14 @@
 | `windows_amd64_server.zip` | Windows 64 位 x86 服务端 |
 | `SHA256SUMS.txt` | 核对两个安装包的 SHA-256 校验值 |
 
+### 证书密钥算法
+
+在新增或编辑主机时可选择 **RSA 2048（默认）**、RSA 3072、RSA 4096、ECDSA P-256 或 ECDSA P-384。
+
+- Web API 在 `/index/addhost` 和 `/index/edithost` 使用表单字段 `auto_ssl_key_type`。可选值为 `rsa2048`、`rsa3072`、`rsa4096`、`ecdsa256` 和 `ecdsa384`。
+- `auto_ssl=1&auto_ssl_key_type=` 使用 RSA 2048。省略算法字段或仅传空白也使用该默认值。**编辑时如需保留其他算法，请传回原值。**
+- 展开主机可对照申请算法与实际证书。更改算法后优先复用匹配的证书。现有证书有效但不匹配时，下次续期将切换算法，也可点击「立即换发」。
+
 ### 升级
 
 1. 停止 NPS，备份程序和整个 `conf` 目录，包括 `conf/acme/`。
