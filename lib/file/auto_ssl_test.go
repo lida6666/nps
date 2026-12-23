@@ -144,3 +144,23 @@ func TestAutoSSLSNIPrefersExactName(t *testing.T) {
 		t.Fatalf("unexpected automatic certificate for wildcard: %v, %v", got, err)
 	}
 }
+
+func TestHostWithClosedPreservesProtoVersion(t *testing.T) {
+	h := &Host{
+		Id:             9,
+		Host:           "sni.example.com",
+		Scheme:         "https",
+		ProtoVersion:   "V2",
+		AutoSSL:        false,
+		AutoSSLKeyType: "",
+		Flow:           &Flow{InletFlow: 10},
+	}
+	stopped := h.WithClosed(true)
+	if !stopped.IsClose || stopped.ProtoVersion != "V2" {
+		t.Fatalf("WithClosed(true) = IsClose:%v ProtoVersion:%q, want true / V2", stopped.IsClose, stopped.ProtoVersion)
+	}
+	started := stopped.WithClosed(false)
+	if started.IsClose || started.ProtoVersion != "V2" {
+		t.Fatalf("WithClosed(false) = IsClose:%v ProtoVersion:%q, want false / V2", started.IsClose, started.ProtoVersion)
+	}
+}

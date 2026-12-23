@@ -1,6 +1,6 @@
 # NPS
 
-![Version](https://img.shields.io/badge/version-v0.26.41-blue)
+![Version](https://img.shields.io/badge/version-v0.26.42-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 ![Go](https://img.shields.io/badge/Go-%3E%3D1.22-00ADD8?logo=go)
 
@@ -22,7 +22,7 @@
 
 ### 下载
 
-从 [releases](https://github.com/yisier/nps/releases) 下载对应平台版本。服务端 `nps` 和客户端 `npc` 是独立的压缩包。
+国内推荐从 [CNB releases](https://cnb.cool/yisier1/nps/-/releases) 下载对应平台版本（同步发布至 [GitHub releases](https://github.com/yisier/nps/releases)）。服务端 `nps` 和客户端 `npc` 是独立的压缩包。
 
 ### 服务端
 

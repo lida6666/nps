@@ -72,3 +72,16 @@ func TestHostFormAutoSSLKeyType(t *testing.T) {
 		}
 	}
 }
+
+func TestHostFormPreservesProtoVersion(t *testing.T) {
+	previous := &file.Host{Id: 17, AutoSSL: true, AutoSSLKeyType: "ecdsa256", ProtoVersion: "V1"}
+	req := httptest.NewRequest("POST", "/", strings.NewReader("scheme=https&proto_version=V2&auto_ssl_key_type=ecdsa256"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	controller := new(IndexController)
+	controller.Ctx = context.NewContext()
+	controller.Ctx.Reset(httptest.NewRecorder(), req)
+	h := controller.hostFromForm("proxy.example.org", "127.0.0.1:9443", previous)
+	if h.ProtoVersion != "V2" || !h.AutoSSL || h.AutoSSLKeyType != "ecdsa256" || previous.ProtoVersion != "V1" {
+		t.Fatalf("unexpected host from form: got %+v, previous %+v", h, previous)
+	}
+}

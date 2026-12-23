@@ -178,15 +178,19 @@ type Health struct {
 }
 
 type Host struct {
-	Id             int
-	Host           string //host
-	HeaderChange   string //header change
-	HostChange     string //host change
-	Location       string //url router
-	Remark         string //remark
-	Scheme         string //http https all
-	CertFilePath   string
-	KeyFilePath    string
+	Id           int
+	Host         string //host
+	HeaderChange string //header change
+	HostChange   string //host change
+	Location     string //url router
+	Remark       string //remark
+	Scheme       string //http https all
+	CertFilePath string
+	KeyFilePath  string
+	// ProtoVersion 让域名隧道在「不终止 TLS」（即未上传证书、按 SNI 透传）时，
+	// 也能向后端发送 PROXY protocol 头（v1/v2），从而拿到真实客户端 IP。
+	// 为空表示不发送，与改造前行为完全一致。
+	ProtoVersion   string
 	NoStore        bool
 	IsClose        bool
 	AutoHttps      bool   // 自动https
@@ -207,7 +211,7 @@ func (h *Host) WithClosed(closed bool) *Host {
 	return &Host{
 		Id: h.Id, Host: h.Host, HeaderChange: h.HeaderChange, HostChange: h.HostChange,
 		Location: h.Location, Remark: h.Remark, Scheme: h.Scheme,
-		CertFilePath: h.CertFilePath, KeyFilePath: h.KeyFilePath,
+		CertFilePath: h.CertFilePath, KeyFilePath: h.KeyFilePath, ProtoVersion: h.ProtoVersion,
 		NoStore: h.NoStore, IsClose: closed, AutoHttps: h.AutoHttps, AutoSSL: h.AutoSSL,
 		AutoSSLKeyType: h.AutoSSLKeyType,
 		Flow:           h.Flow, Client: h.Client, Target: h.Target,

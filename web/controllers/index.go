@@ -26,6 +26,16 @@ func (s *IndexController) Help() {
 	s.display("index/help")
 }
 
+// GetDashboard 返回仪表盘 JSON 数据，供 Vue 页面使用。
+func (s *IndexController) GetDashboard() {
+	s.Data["json"] = map[string]interface{}{
+		"status": 1,
+		"data":   server.GetDashboardData(),
+	}
+	s.ServeJSON()
+	s.StopRun()
+}
+
 // CheckUpdate 检查是否有新版本，供 Web 首页异步展示
 func (s *IndexController) CheckUpdate() {
 	latest, hasUpdate, err := install.CheckLatestVersion()
@@ -439,6 +449,7 @@ func (s *IndexController) hostFromForm(host, target string, previous *file.Host)
 	h := &file.Host{
 		Host:         host,
 		Target:       &file.Target{TargetStr: target, LocalProxy: s.GetBoolNoErr("local_proxy")},
+		ProtoVersion: s.getEscapeString("proto_version"),
 		HeaderChange: s.getEscapeString("header"),
 		HostChange:   s.getEscapeString("hostchange"),
 		Remark:       s.getEscapeString("remark"),

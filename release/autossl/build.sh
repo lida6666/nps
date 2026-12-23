@@ -9,10 +9,12 @@ base=${version%-*}
 grep -Fqx "const VERSION = \"$base\"" lib/version/version.go
 
 go version
-go test -mod=readonly -count=1 -timeout=120s ./lib/file ./server/proxy ./web/controllers
+go test -mod=readonly -count=1 -timeout=120s ./client ./lib/file ./server ./server/proxy ./web/controllers
 go mod verify
-node --check web/static/js/host-certificate.js
-node --check web/static/js/host-https.js
+test -s web/static/app/app.js
+test -s web/static/app/app.css
+test -s web/static/page/languages.xml
+node --check web/static/app/app.js
 
 out="$PWD/dist/autossl"
 stage=$(mktemp -d)
