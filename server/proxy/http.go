@@ -18,7 +18,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -104,6 +103,20 @@ func (s *httpServer) Close() error {
 	return nil
 }
 
+// buildAutoHttpsRedirectURL 生成「自动 HTTPS(301)」的跳转地址。
+// 必须保留原始 path 和 query，否则部署在子路径下的站点（如 /kep-platform/）会被跳到根路径导致 404/白屏。
+// 443 是 https 的默认端口，不需要显式写进 URL。
+func buildAutoHttpsRedirectURL(host, requestURI, httpsPort string) string {
+	target := "https://" + host
+	if httpsPort != "" && httpsPort != "443" {
+		target += ":" + httpsPort
+	}
+	if requestURI == "" {
+		requestURI = "/"
+	}
+	return target + requestURI
+}
+
 func (s *httpServer) handleTunneling(w http.ResponseWriter, r *http.Request) {
 
 	var host *file.Host
@@ -116,16 +129,13 @@ func (s *httpServer) handleTunneling(w http.ResponseWriter, r *http.Request) {
 
 	// 自动 http 301 https
 	if host.AutoHttps && r.TLS == nil {
-		dst := url.URL{
-			Scheme: "https", Host: host.Host, Path: r.URL.Path, RawPath: r.URL.RawPath,
-			RawQuery: r.URL.RawQuery, ForceQuery: r.URL.ForceQuery,
-		}
 		// Automatic certificates always validate on public port 443, even
 		// if it is mapped to a different local listening port.
-		if port := beego.AppConfig.String("https_proxy_port"); !host.AutoSSL && port != "" && port != "443" {
-			dst.Host += ":" + port
+		httpsPort := ""
+		if !host.AutoSSL {
+			httpsPort = beego.AppConfig.String("https_proxy_port")
 		}
-		http.Redirect(w, r, dst.String(), http.StatusMovedPermanently)
+		http.Redirect(w, r, buildAutoHttpsRedirectURL(host.Host, r.URL.RequestURI(), httpsPort), http.StatusMovedPermanently)
 		return
 	}
 

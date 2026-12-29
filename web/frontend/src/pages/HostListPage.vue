@@ -52,19 +52,11 @@
 
           <template #cell-Host="{ row }">
             <a
-              v-if="row.AutoSSL"
-              :href="`https://${row.Host}`"
+              :href="hostUrl(row)"
               target="_blank"
               rel="noopener noreferrer"
               class="font-medium text-blue-600 hover:underline"
-            >{{ row.Host }}</a>
-            <a
-              v-else
-              :href="`http://${row.Host}${boot.httpProxyPort || ''}`"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium text-blue-600 hover:underline"
-            >{{ row.Host }}{{ boot.httpProxyPort || '' }}</a>
+            >{{ hostText(row) }}</a>
           </template>
 
           <template #cell-Scheme="{ row }">
@@ -283,9 +275,22 @@ function boolText(value) {
   return value ? t('word-true') : t('word-false')
 }
 
+function isHttpsHost(row) {
+  return Boolean(row.AutoSSL) || row.Scheme === 'https'
+}
+
+function hostPort(row) {
+  if (row.AutoSSL) return ''
+  return (isHttpsHost(row) ? boot.httpsProxyPort : boot.httpProxyPort) || ''
+}
+
+function hostText(row) {
+  return `${row.Host || ''}${hostPort(row)}`
+}
+
 function hostUrl(row) {
-  const scheme = row.Scheme === 'http' ? 'http://' : 'https://'
-  return `${scheme}${row.Host}${row.Location || ''}`
+  const scheme = isHttpsHost(row) ? 'https://' : 'http://'
+  return `${scheme}${hostText(row)}${row.Location || ''}`
 }
 
 async function load() {
