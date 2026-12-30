@@ -50,7 +50,7 @@
           <li>点击该客户端的域名管理，添加两条规则：1、域名：a.proxy.com，内网目标：127.0.0.1:81；2、域名：b.proxy.com，内网目标：127.0.0.1:82</li>
           <li>
             内网客户端运行
-            <pre class="mt-1.5"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
+            <pre class="mt-1.5 overflow-x-auto rounded-md border bg-muted/60 p-2.5 font-mono text-xs text-foreground"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
           </li>
           <li>现在访问 a.proxy.com，b.proxy.com 即可成功</li>
         </ol>
@@ -73,7 +73,7 @@
             <li>在客户端管理中创建一个客户端，记录下验证密钥</li>
             <li>
               内网客户端运行
-              <pre class="mt-1.5"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
+              <pre class="mt-1.5 overflow-x-auto rounded-md border bg-muted/60 p-2.5 font-mono text-xs text-foreground"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
             </li>
             <li>在该客户端隧道管理中添加一条 TCP 隧道，填写监听的端口（8001）、内网目标 IP 和目标端口（10.1.50.101:22），选择压缩方式，保存。</li>
             <li>访问公网服务器 IP（{{ boot.ip }}），填写的监听端口（8001），相当于访问内网 IP（10.1.50.101）目标端口（22），例如：ssh -p 8001 root@{{ boot.ip }}</li>
@@ -94,7 +94,7 @@
             <li>在客户端管理中创建一个客户端，记录下验证密钥</li>
             <li>
               内网客户端运行
-              <pre class="mt-1.5"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
+              <pre class="mt-1.5 overflow-x-auto rounded-md border bg-muted/60 p-2.5 font-mono text-xs text-foreground"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
             </li>
             <li>在该客户端的隧道管理中添加一条 UDP 隧道，填写监听的端口（53）、内网目标 IP 和目标端口（10.1.50.102:53），选择压缩方式，保存。</li>
             <li>修改本机 DNS 为 {{ boot.ip }}，则相当于使用 10.1.50.202 作为 DNS 服务器</li>
@@ -115,7 +115,7 @@
             <li>在客户端管理中创建一个客户端，记录下验证密钥</li>
             <li>
               内网客户端运行
-              <pre class="mt-1.5"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
+              <pre class="mt-1.5 overflow-x-auto rounded-md border bg-muted/60 p-2.5 font-mono text-xs text-foreground"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
             </li>
             <li>在该客户端隧道管理中添加一条 SOCKS5 代理，填写监听的端口（8003），验证用户名和密码自行选择（建议先不填，部分客户端不支持，proxifier 支持），选择压缩方式，保存。</li>
             <li>在外网环境的本机配置 SOCKS5 代理，IP 为公网服务器 IP（{{ boot.ip }}），端口为填写的监听端口（8003），即可畅享内网了</li>
@@ -136,7 +136,7 @@
             <li>在客户端管理中创建一个客户端，记录下验证密钥</li>
             <li>
               内网客户端运行
-              <pre class="mt-1.5"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
+              <pre class="mt-1.5 overflow-x-auto rounded-md border bg-muted/60 p-2.5 font-mono text-xs text-foreground"><code>./npc -server={{ boot.ip }}:{{ boot.tunnelPort }} -vkey=客户端的密钥</code></pre>
             </li>
             <li>在该客户端隧道管理中添加一条 HTTP 代理，填写监听的端口（8004），选择压缩方式，保存。</li>
             <li>在外网环境的本机配置 HTTP 代理，IP 为公网服务器 IP（{{ boot.ip }}），端口为填写的监听端口（8004），即可访问了</li>

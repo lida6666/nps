@@ -4,7 +4,7 @@
       <RouterLink
         to="/clients"
         :class="buttonVariants({ variant: 'outline', size: 'icon-sm' })"
-        class="size-8 shrink-0"
+        class="size-9 shrink-0 sm:size-8"
       >
         <ArrowLeft class="size-3.5" />
       </RouterLink>
@@ -36,7 +36,7 @@
             for-id="flow_limit"
             :hint="`${t('word-unit')}: M`"
           >
-            <Input id="flow_limit" v-model="form.flow_limit" name="flow_limit" :placeholder="t('info-unrestricted')" />
+            <Input id="flow_limit" v-model="form.flow_limit" inputmode="numeric" name="flow_limit" :placeholder="t('info-unrestricted')" />
           </FormField>
 
           <FormField
@@ -45,15 +45,15 @@
             for-id="rate_limit"
             :hint="`${t('word-unit')}: KB/S`"
           >
-            <Input id="rate_limit" v-model="form.rate_limit" name="rate_limit" :placeholder="t('info-unrestricted')" />
+            <Input id="rate_limit" v-model="form.rate_limit" inputmode="numeric" name="rate_limit" :placeholder="t('info-unrestricted')" />
           </FormField>
 
           <FormField v-if="showLimit('max_conn')" :label="t('word-maxconnections')" for-id="max_conn">
-            <Input id="max_conn" v-model="form.max_conn" name="max_conn" :placeholder="t('info-unrestricted')" />
+            <Input id="max_conn" v-model="form.max_conn" inputmode="numeric" name="max_conn" :placeholder="t('info-unrestricted')" />
           </FormField>
 
           <FormField v-if="showLimit('max_tunnel')" :label="t('word-maxtunnels')" for-id="max_tunnel">
-            <Input id="max_tunnel" v-model="form.max_tunnel" name="max_tunnel" :placeholder="t('info-unrestricted')" />
+            <Input id="max_tunnel" v-model="form.max_tunnel" inputmode="numeric" name="max_tunnel" :placeholder="t('info-unrestricted')" />
           </FormField>
         </div>
       </FormCard>

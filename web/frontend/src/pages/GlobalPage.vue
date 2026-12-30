@@ -1,12 +1,12 @@
 <template>
   <div class="page-container">
     <Card class="gap-0 py-0">
-      <CardContent class="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-5">
         <div class="min-w-0 space-y-1">
           <h1 class="text-lg font-semibold tracking-tight">{{ t('word-globalparam') }}</h1>
           <p class="text-sm text-muted-foreground">{{ t('info-globalparamsdesc') }}</p>
         </div>
-        <Button :disabled="saving || loading" class="min-w-28 shrink-0" @click="save">
+        <Button :disabled="saving || loading" class="hidden shrink-0 sm:inline-flex sm:h-9 sm:min-w-28" @click="save">
           <Loader2 v-if="saving" class="size-4 animate-spin" />
           <CheckCircle2 v-else class="size-4" />
           {{ t('word-save') }}
@@ -17,13 +17,13 @@
     <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <div class="space-y-4">
         <Card class="gap-0 py-0">
-          <CardHeader class="border-b px-5 py-4">
+          <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
             <CardTitle class="flex items-center gap-2">
               <Server class="size-4 text-muted-foreground" />
               {{ t('word-basicsettings') }}
             </CardTitle>
           </CardHeader>
-          <CardContent class="px-5 py-2">
+          <CardContent class="px-4 py-2 sm:px-5">
             <div class="space-y-2 border-b py-4">
               <Label for="serverUrl">{{ t('word-serverurl') }}</Label>
               <Input id="serverUrl" v-model="form.serverUrl" :placeholder="t('info-servertips')" />
@@ -35,7 +35,7 @@
               <p class="text-xs text-muted-foreground">{{ t('info-allowportstips') }}</p>
             </div>
             <div class="flex items-start justify-between gap-4 py-3.5">
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium">{{ t('word-showhttpport') }}</div>
                 <div class="mt-0.5 text-xs text-muted-foreground">{{ t('info-showhttptips') }}</div>
               </div>
@@ -45,13 +45,13 @@
         </Card>
 
         <Card class="gap-0 py-0">
-          <CardHeader class="border-b px-5 py-4">
+          <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
             <CardTitle class="flex items-center gap-2">
               <ShieldCheck class="size-4 text-muted-foreground" />
               {{ t('word-securitysettings') }}
             </CardTitle>
           </CardHeader>
-          <CardContent class="px-5 py-2">
+          <CardContent class="px-4 py-2 sm:px-5">
             <div class="space-y-2 border-b py-4">
               <Label for="globalBlackIpList">{{ t('word-globalblackiplist') }}</Label>
               <Textarea
@@ -63,7 +63,7 @@
               <p class="text-xs text-muted-foreground">{{ t('info-descblackiplist') }}</p>
             </div>
             <div class="flex items-start justify-between gap-4 py-3.5">
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium">{{ t('word-iplimit') }}</div>
                 <div class="mt-0.5 text-xs text-muted-foreground">{{ t('info-iplimittips') }}</div>
               </div>
@@ -73,17 +73,17 @@
         </Card>
 
         <Card class="gap-0 py-0">
-          <CardHeader class="flex flex-row items-center justify-between border-b px-5 py-4">
+          <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2 border-b px-4 py-3.5 sm:px-5 sm:py-4">
             <CardTitle class="flex items-center gap-2">
               <LockKeyhole class="size-4 text-muted-foreground" />
               {{ t('word-certlist') }}
             </CardTitle>
-            <Button variant="outline" size="sm" type="button" @click="addCertPair">
+            <Button variant="outline" size="sm" type="button" class="h-9 sm:h-8" @click="addCertPair">
               <Plus class="size-4" />
               {{ t('word-certadd') }}
             </Button>
           </CardHeader>
-          <CardContent class="px-5 py-2">
+          <CardContent class="px-4 py-2 sm:px-5">
             <p class="pt-4 text-xs text-muted-foreground">{{ t('info-certlisttips') }}</p>
             <div v-if="!form.certList.length" class="py-6 text-center text-sm text-muted-foreground">
               {{ t('word-norecords') }}
@@ -95,7 +95,7 @@
             >
               <div class="flex items-center justify-between gap-2">
                 <Label :for="`cert_remark_${index}`">{{ t('word-remark') }}</Label>
-                <Button variant="ghost" size="icon-sm" type="button" @click="removeCertPair(index)">
+                <Button variant="ghost" size="icon-sm" type="button" class="size-9 sm:size-8" @click="removeCertPair(index)">
                   <Trash2 class="size-4 text-destructive" />
                 </Button>
               </div>
@@ -107,11 +107,13 @@
               <Textarea
                 v-model="pair.cert"
                 rows="3"
+                class="font-mono break-all"
                 :placeholder="t('info-cert-placeholder')"
               />
               <Textarea
                 v-model="pair.key"
                 rows="3"
+                class="font-mono break-all"
                 :placeholder="t('info-key-placeholder')"
               />
               <p class="text-xs text-muted-foreground">{{ t('info-certpairorder') }}</p>
@@ -122,19 +124,19 @@
 
       <div class="space-y-4">
         <Card class="gap-0 py-0">
-          <CardHeader class="border-b px-5 py-4">
+          <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
             <CardTitle class="flex items-center gap-2">
               <Laptop class="size-4 text-muted-foreground" />
               {{ t('word-clientsettings') }}
             </CardTitle>
           </CardHeader>
-          <CardContent class="px-5 py-0">
+          <CardContent class="px-4 py-0 sm:px-5">
             <div
               v-for="item in clientSwitches"
               :key="item.key"
               class="flex items-start justify-between gap-4 border-b py-3.5 last:border-b-0"
             >
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium">{{ t(item.titleKey) }}</div>
                 <div class="mt-0.5 text-xs text-muted-foreground">{{ t(item.descKey) }}</div>
               </div>
@@ -144,19 +146,19 @@
         </Card>
 
         <Card class="gap-0 py-0">
-          <CardHeader class="border-b px-5 py-4">
+          <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
             <CardTitle class="flex items-center gap-2">
               <UserLock class="size-4 text-muted-foreground" />
               {{ t('word-loginsettings') }}
             </CardTitle>
           </CardHeader>
-          <CardContent class="px-5 py-0">
+          <CardContent class="px-4 py-0 sm:px-5">
             <div
               v-for="item in loginSwitches"
               :key="item.key"
               class="flex items-start justify-between gap-4 border-b py-3.5 last:border-b-0"
             >
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium">{{ t(item.titleKey) }}</div>
                 <div class="mt-0.5 text-xs text-muted-foreground">{{ t(item.descKey) }}</div>
               </div>
@@ -166,19 +168,19 @@
         </Card>
 
         <Card class="gap-0 py-0">
-          <CardHeader class="border-b px-5 py-4">
+          <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
             <CardTitle class="flex items-center gap-2">
               <LineChart class="size-4 text-muted-foreground" />
               {{ t('word-displaysettings') }}
             </CardTitle>
           </CardHeader>
-          <CardContent class="px-5 py-0">
+          <CardContent class="px-4 py-0 sm:px-5">
             <div
               v-for="item in displaySwitches"
               :key="item.key"
               class="flex items-start justify-between gap-4 border-b py-3.5 last:border-b-0"
             >
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium">{{ t(item.titleKey) }}</div>
                 <div class="mt-0.5 text-xs text-muted-foreground">{{ t(item.descKey) }}</div>
               </div>
@@ -187,6 +189,16 @@
           </CardContent>
         </Card>
       </div>
+    </div>
+
+    <div
+      class="sticky sticky-above-mobile-nav z-20 -mx-3 border-t bg-background/95 px-3 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:hidden"
+    >
+      <Button :disabled="saving || loading" class="h-10 w-full" @click="save">
+        <Loader2 v-if="saving" class="size-4 animate-spin" />
+        <CheckCircle2 v-else class="size-4" />
+        {{ t('word-save') }}
+      </Button>
     </div>
   </div>
 </template>

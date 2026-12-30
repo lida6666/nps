@@ -4,7 +4,7 @@
       <RouterLink
         :to="backTo"
         :class="buttonVariants({ variant: 'outline', size: 'icon-sm' })"
-        class="size-8 shrink-0"
+        class="size-9 shrink-0 sm:size-8"
       >
         <ArrowLeft class="size-3.5" />
       </RouterLink>
@@ -67,7 +67,7 @@
             :label="t('word-serverport')"
             for-id="port"
           >
-            <Input id="port" v-model="form.port" name="port" :placeholder="t('info-suchasport')" />
+            <Input id="port" v-model="form.port" inputmode="numeric" name="port" :placeholder="t('info-suchasport')" />
           </FormField>
 
           <FormField v-if="show('local_proxy')" :label="t('word-proxytolocal')" for-id="local_proxy">

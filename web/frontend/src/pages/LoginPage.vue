@@ -1,6 +1,6 @@
 <template>
-  <div class="flex min-h-screen flex-col bg-muted/30">
-    <header class="flex items-center justify-between px-5 py-4 md:px-8">
+  <div class="flex min-h-dvh flex-col bg-muted/30">
+    <header class="flex items-center justify-between px-4 py-4 md:px-8">
       <a :href="apiUrl('/login/index')" class="flex items-center gap-2 text-foreground no-underline">
         <span class="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Waypoints class="size-4" />
@@ -35,7 +35,7 @@
           </div>
         </section>
 
-        <section class="flex items-center justify-center p-7 sm:p-10 md:p-12">
+        <section class="flex items-center justify-center p-5 sm:p-10 md:p-12">
           <form class="w-full max-w-sm space-y-5" @submit.prevent="submit">
             <div class="space-y-1.5">
               <h2 class="text-xl font-semibold tracking-tight">{{ t('word-login') }}</h2>
@@ -50,6 +50,7 @@
                   v-model="form.username"
                   name="username"
                   autocomplete="username"
+                  class="h-10 sm:h-9"
                   :placeholder="t('word-username')"
                   required
                 />
@@ -62,21 +63,23 @@
                   type="password"
                   name="password"
                   autocomplete="current-password"
+                  class="h-10 sm:h-9"
                   :placeholder="t('word-password')"
                   required
                 />
               </div>
               <div v-if="boot.openCaptcha" class="space-y-2">
                 <Label for="captcha">{{ t('word-captcha') }}</Label>
-                <div class="flex items-center gap-3">
-                  <a v-if="captchaImage" href="javascript:void(0)" class="shrink-0 overflow-hidden rounded-md border" @click="refreshCaptcha">
-                    <img :src="captchaImage" alt="captcha" class="h-10 w-auto" />
+                <div class="flex items-center gap-2.5">
+                  <a v-if="captchaImage" href="javascript:void(0)" class="shrink-0 overflow-hidden rounded-md border bg-background" @click="refreshCaptcha">
+                    <img :src="captchaImage" alt="captcha" class="h-10 w-auto max-w-[140px] object-contain" />
                   </a>
                   <Input
                     id="captcha"
                     v-model="form.captcha"
                     name="captcha"
                     autocomplete="off"
+                    class="h-10 min-w-0 flex-1 sm:h-9"
                     :placeholder="t('word-captcha')"
                     required
                   />

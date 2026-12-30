@@ -1,10 +1,10 @@
 <template>
   <div class="page-container">
     <Card class="gap-0 py-0">
-      <CardHeader class="border-b px-5 py-4">
+      <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
         <CardTitle>{{ t('page-clientlist') }}</CardTitle>
       </CardHeader>
-      <CardContent class="p-4 sm:p-5">
+      <CardContent class="p-3 sm:p-5">
         <DataTable
           v-model:selected="selectedIds"
           v-model:expanded="expandedIds"
@@ -32,7 +32,7 @@
               v-if="boot.isAdmin"
               to="/clients/add"
               :class="buttonVariants({ variant: 'default', size: 'sm' })"
-              class="h-9"
+              class="h-10 md:h-9"
             >
               <Plus class="size-3.5" />
               {{ t('word-add') }}
@@ -41,13 +41,144 @@
               v-if="boot.isAdmin"
               variant="destructive"
               size="sm"
-              class="h-9"
+              class="h-10 md:h-9"
               :disabled="loading"
               @click="askBatchDelete"
             >
               <Trash2 class="size-3.5" />
               {{ t('word-batchdelete') }}
             </Button>
+          </template>
+
+          <template #mobile-card="{ row, expanded, selected, toggleExpand, toggleSelect }">
+            <div class="space-y-3">
+              <div class="flex items-start gap-2.5">
+                <Checkbox
+                  v-if="boot.isAdmin"
+                  class="mt-0.5"
+                  :model-value="selected"
+                  aria-label="Select row"
+                  @update:model-value="toggleSelect"
+                />
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="shrink-0 font-mono text-xs text-muted-foreground">#{{ row.Id }}</span>
+                    <span class="truncate text-sm font-semibold text-foreground">{{ row.Remark || t('word-client') }}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <Badge :variant="row.Status ? 'success' : 'muted'">
+                      {{ row.Status ? t('word-open') : t('word-close') }}
+                    </Badge>
+                    <Badge :variant="row.IsConnect ? 'success' : 'muted'">
+                      {{ row.IsConnect ? t('word-online') : t('word-offline') }}
+                    </Badge>
+                    <Badge v-if="row.Version" variant="secondary">{{ row.Version }}</Badge>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div class="col-span-2 min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-verifykey') }}</div>
+                  <div class="mt-0.5 flex items-center gap-1.5">
+                    <span class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                      {{ row.NoStore ? t('word-publicvkey') : row.VerifyKey }}
+                    </span>
+                    <Button
+                      v-if="!row.NoStore && row.VerifyKey"
+                      variant="ghost"
+                      size="xs"
+                      class="h-7 shrink-0 px-2 text-muted-foreground"
+                      :aria-label="t('word-copy')"
+                      @click="copyValue(row.VerifyKey)"
+                    >
+                      <Copy class="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-address') }}</div>
+                  <div class="truncate text-foreground">{{ row.Addr || '-' }}</div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-speed') }}</div>
+                  <div class="truncate text-foreground">{{ changeunit(row.Rate?.NowRate || 0) }}/S</div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-inletflow') }}</div>
+                  <div class="truncate text-foreground">{{ changeunit(row.Flow?.InletFlow || 0) }}</div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-exportflow') }}</div>
+                  <div class="truncate text-foreground">{{ changeunit(row.Flow?.ExportFlow || 0) }}</div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
+                <RouterLink
+                  :to="{ path: '/tunnels/all', query: { client_id: row.Id } }"
+                  :class="buttonVariants({ variant: 'outline', size: 'xs' })"
+                  class="h-8 px-2.5 text-blue-600"
+                >{{ t('word-tunnel') }}</RouterLink>
+                <RouterLink
+                  :to="{ path: '/hosts', query: { client_id: row.Id } }"
+                  :class="buttonVariants({ variant: 'outline', size: 'xs' })"
+                  class="h-8 px-2.5 text-emerald-600"
+                >{{ t('word-host') }}</RouterLink>
+                <template v-if="boot.isAdmin">
+                  <Button
+                    v-if="row.Status"
+                    variant="outline"
+                    size="icon-sm"
+                    class="size-8 text-amber-600"
+                    :title="t('confirm.stop')"
+                    :aria-label="t('confirm.stop')"
+                    @click="askAction('stop', row)"
+                  >
+                    <Pause class="size-3.5" />
+                  </Button>
+                  <Button
+                    v-else
+                    variant="outline"
+                    size="icon-sm"
+                    class="size-8 text-blue-600"
+                    :title="t('confirm.start')"
+                    :aria-label="t('confirm.start')"
+                    @click="askAction('start', row)"
+                  >
+                    <Play class="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    class="size-8 text-destructive"
+                    :title="t('confirm.delete')"
+                    :aria-label="t('confirm.delete')"
+                    @click="askAction('delete', row)"
+                  >
+                    <Trash2 class="size-3.5" />
+                  </Button>
+                </template>
+                <RouterLink
+                  :to="`/clients/${row.Id}/edit`"
+                  :class="buttonVariants({ variant: 'outline', size: 'icon-sm' })"
+                  class="size-8 text-emerald-600"
+                  :title="t('page-edit')"
+                  :aria-label="t('page-edit')"
+                >
+                  <Pencil class="size-3.5" />
+                </RouterLink>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  class="ml-auto h-8 gap-1 px-2 text-muted-foreground"
+                  @click="toggleExpand"
+                >
+                  {{ expanded ? t('word-collapse') : t('word-detail') }}
+                  <ChevronDown :class="cn('size-3.5 transition-transform', expanded && 'rotate-180')" />
+                </Button>
+              </div>
+            </div>
           </template>
 
           <template #cell-VerifyKey="{ row }">
@@ -141,30 +272,43 @@
             <div class="space-y-4">
               <div class="detail-grid">
                 <div class="detail-item">
+                  <b>{{ t('word-localaddr') }}</b>: {{ row.LocalAddr || '-' }}
+                </div>
+                <div class="detail-item">
                   <b>{{ t('word-maxconnections') }}</b>: {{ row.MaxConn ?? 0 }}
-                  &emsp;<b>{{ t('word-curconnections') }}</b>: {{ row.NowConn ?? 0 }}
+                </div>
+                <div class="detail-item">
+                  <b>{{ t('word-curconnections') }}</b>: {{ row.NowConn ?? 0 }}
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-flowlimit') }}</b>: {{ row.Flow?.FlowLimit ?? 0 }}m
-                  &emsp;<b>{{ t('word-ratelimit') }}</b>: {{ row.RateLimit ?? 0 }}KB/s
+                </div>
+                <div class="detail-item">
+                  <b>{{ t('word-ratelimit') }}</b>: {{ row.RateLimit ?? 0 }}KB/s
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-maxtunnels') }}</b>: {{ row.MaxTunnelNum ?? 0 }}
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-webusername') }}</b>: {{ row.WebUserName || '-' }}
-                  &emsp;<b>{{ t('word-webpassword') }}</b>: {{ row.WebPassword || '-' }}
+                </div>
+                <div class="detail-item">
+                  <b>{{ t('word-webpassword') }}</b>: {{ row.WebPassword || '-' }}
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-basicusername') }}</b>: {{ row.Cnf?.U || '-' }}
-                  &emsp;<b>{{ t('word-basicpassword') }}</b>: {{ row.Cnf?.P || '-' }}
+                </div>
+                <div class="detail-item">
+                  <b>{{ t('word-basicpassword') }}</b>: {{ row.Cnf?.P || '-' }}
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-connectbyconfig') }}</b>: {{ row.ConfigConnAllow ? t('word-true') : t('word-false') }}
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-ipwhite') }}</b>: {{ row.IpWhite ? t('word-true') : t('word-false') }}
-                  &emsp;<b>{{ t('word-ipwhitepass') }}</b>: {{ row.IpWhitePass || '-' }}
+                </div>
+                <div class="detail-item">
+                  <b>{{ t('word-ipwhitepass') }}</b>: {{ row.IpWhitePass || '-' }}
                 </div>
                 <div class="detail-item">
                   <b>{{ t('word-ipwhitelist') }}</b>: {{ (row.IpWhiteList || []).join(', ') || '-' }}
@@ -185,32 +329,40 @@
 
               <div class="space-y-2">
                 <div class="command-row">
-                  <b class="text-xs font-medium">{{ t('word-quicklycommand') }}:</b>
-                  <code>{{ quickCommand(row, false) }}</code>
-                  <Button variant="outline" size="xs" @click="copyValue(quickCommand(row, false))">
-                    <Copy class="size-3" />{{ t('word-copy') }}
-                  </Button>
+                  <div class="command-row-head">
+                    <b class="text-xs font-medium">{{ t('word-quicklycommand') }}:</b>
+                    <Button variant="outline" size="xs" class="h-7 shrink-0 sm:order-3" @click="copyValue(quickCommand(row, false))">
+                      <Copy class="size-3" />{{ t('word-copy') }}
+                    </Button>
+                  </div>
+                  <code class="sm:order-2">{{ quickCommand(row, false) }}</code>
                 </div>
                 <div class="command-row">
-                  <b class="text-xs font-medium">{{ t('word-tlsquicklycommand') }}:</b>
-                  <code>{{ quickCommand(row, true) }}</code>
-                  <Button variant="outline" size="xs" @click="copyValue(quickCommand(row, true))">
-                    <Copy class="size-3" />{{ t('word-copy') }}
-                  </Button>
+                  <div class="command-row-head">
+                    <b class="text-xs font-medium">{{ t('word-tlsquicklycommand') }}:</b>
+                    <Button variant="outline" size="xs" class="h-7 shrink-0 sm:order-3" @click="copyValue(quickCommand(row, true))">
+                      <Copy class="size-3" />{{ t('word-copy') }}
+                    </Button>
+                  </div>
+                  <code class="sm:order-2">{{ quickCommand(row, true) }}</code>
                 </div>
                 <div class="command-row">
-                  <b class="text-xs font-medium">{{ t('word-commandclient') }}:</b>
-                  <code>{{ clientCommand(row, false) }}</code>
-                  <Button variant="outline" size="xs" @click="copyValue(clientCommand(row, false))">
-                    <Copy class="size-3" />{{ t('word-copy') }}
-                  </Button>
+                  <div class="command-row-head">
+                    <b class="text-xs font-medium">{{ t('word-commandclient') }}:</b>
+                    <Button variant="outline" size="xs" class="h-7 shrink-0 sm:order-3" @click="copyValue(clientCommand(row, false))">
+                      <Copy class="size-3" />{{ t('word-copy') }}
+                    </Button>
+                  </div>
+                  <code class="sm:order-2">{{ clientCommand(row, false) }}</code>
                 </div>
                 <div class="command-row">
-                  <b class="text-xs font-medium">{{ t('word-commandclient-tls') }}:</b>
-                  <code>{{ clientCommand(row, true) }}</code>
-                  <Button variant="outline" size="xs" @click="copyValue(clientCommand(row, true))">
-                    <Copy class="size-3" />{{ t('word-copy') }}
-                  </Button>
+                  <div class="command-row-head">
+                    <b class="text-xs font-medium">{{ t('word-commandclient-tls') }}:</b>
+                    <Button variant="outline" size="xs" class="h-7 shrink-0 sm:order-3" @click="copyValue(clientCommand(row, true))">
+                      <Copy class="size-3" />{{ t('word-copy') }}
+                    </Button>
+                  </div>
+                  <code class="sm:order-2">{{ clientCommand(row, true) }}</code>
                 </div>
               </div>
             </div>
@@ -235,16 +387,18 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Copy, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Copy, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-vue-next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/controls'
 import DataTable from '@/components/DataTable.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { boot } from '@/lib/bootstrap'
 import { fetchClients, post } from '@/lib/api'
 import { changeunit, copyText, encodeToBase64 } from '@/lib/format'
 import { confirmText, langreply, t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 const PAGE_SIZES = [20, 50, 100, 200]
 const STORAGE_KEY = 'nps_page_size'

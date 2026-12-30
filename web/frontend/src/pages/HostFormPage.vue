@@ -4,7 +4,7 @@
       <RouterLink
         :to="backTo"
         :class="buttonVariants({ variant: 'outline', size: 'icon-sm' })"
-        class="size-8 shrink-0"
+        class="size-9 shrink-0 sm:size-8"
       >
         <ArrowLeft class="size-3.5" />
       </RouterLink>
@@ -133,6 +133,7 @@
               v-model="form.cert_file_path"
               name="cert_file_path"
               rows="3"
+              class="font-mono break-all"
               :placeholder="t('info-cert-placeholder')"
               @dragover.prevent
               @drop.prevent="onDropFile($event, 'cert_file_path')"
@@ -145,6 +146,7 @@
               v-model="form.key_file_path"
               name="key_file_path"
               rows="3"
+              class="font-mono break-all"
               :placeholder="t('info-key-placeholder')"
               @dragover.prevent
               @drop.prevent="onDropFile($event, 'key_file_path')"

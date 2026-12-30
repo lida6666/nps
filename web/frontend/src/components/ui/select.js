@@ -32,7 +32,7 @@ export const SelectTrigger = defineComponent({
         {
           ...attrs,
           class: cn(
-            'flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:line-clamp-1',
+            'flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:min-w-0 [&>span]:truncate [&>span]:text-left',
             props.class
           ),
         },
@@ -42,7 +42,7 @@ export const SelectTrigger = defineComponent({
             h(
               SelectIconPrimitive,
               { asChild: true },
-              { default: () => h(ChevronDown, { class: 'size-4 opacity-50' }) }
+              { default: () => h(ChevronDown, { class: 'size-4 shrink-0 opacity-50' }) }
             ),
           ],
         }
@@ -69,7 +69,7 @@ export const SelectContent = defineComponent({
               sideOffset: props.sideOffset,
               ...attrs,
               class: cn(
-                'relative z-50 max-h-80 min-w-[8rem] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+                'relative z-50 max-h-80 min-w-[8rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
                 props.class
               ),
             },

@@ -8,11 +8,12 @@
         {{ row.AutoSSL ? t('word-autosslbadge') : t('word-certmode') }}
       </strong>
       <Badge :variant="badgeVariant">{{ badgeText }}</Badge>
-      <div class="ml-auto flex items-center gap-1.5">
+      <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:gap-1.5">
         <Button
           v-if="!loadFailed && state && (state.CanRetry || waiting)"
           size="xs"
           variant="default"
+          class="h-8 sm:h-7"
           :disabled="requesting || !state.CanRetry"
           @click="onRetry"
         >
@@ -21,6 +22,7 @@
         <Button
           size="xs"
           variant="outline"
+          class="h-8 sm:h-7"
           :disabled="requesting"
           @click="load"
         >
@@ -90,7 +92,7 @@
       </template>
       <p v-if="state.LastError" class="text-destructive">
         <b class="font-medium">{{ t('cert-error') }}</b>
-        <span class="font-mono whitespace-pre-wrap">{{ ' ' }}{{ state.LastError }}</span>
+        <span class="font-mono break-all whitespace-pre-wrap">{{ ' ' }}{{ state.LastError }}</span>
       </p>
     </template>
 

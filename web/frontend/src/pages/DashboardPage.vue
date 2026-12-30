@@ -1,13 +1,13 @@
 <template>
   <div class="page-container">
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Card v-for="stat in stats" :key="stat.label" class="gap-0 py-4">
-        <CardContent class="flex items-center justify-between gap-3 px-4">
+    <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <Card v-for="stat in stats" :key="stat.label" class="gap-0 py-3 sm:py-4">
+        <CardContent class="flex items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
           <div class="min-w-0">
-            <div class="text-xs font-medium text-muted-foreground">{{ stat.label }}</div>
-            <div class="mt-1.5 truncate text-2xl font-semibold tracking-tight">{{ stat.value }}</div>
+            <div class="truncate text-xs font-medium text-muted-foreground">{{ stat.label }}</div>
+            <div class="mt-1 truncate text-lg font-semibold tracking-tight sm:mt-1.5 sm:text-2xl">{{ stat.value }}</div>
           </div>
-          <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground sm:size-9">
             <component :is="stat.icon" class="size-4" />
           </div>
         </CardContent>
@@ -16,17 +16,17 @@
 
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Card class="gap-0 py-0">
-        <CardHeader class="border-b px-5 py-4">
+        <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
           <CardTitle>{{ t('word-configurationinformation') }}</CardTitle>
         </CardHeader>
-        <CardContent class="px-5 py-2">
+        <CardContent class="px-4 py-2 sm:px-5">
           <div v-for="item in configRows" :key="item.label" class="config-row">
             <span class="config-label">{{ item.label }}</span>
             <span class="config-value">{{ item.value }}</span>
           </div>
           <div class="config-row">
             <span class="config-label">{{ t('word-serverversion') }}</span>
-            <span class="flex items-center gap-2">
+            <span class="flex flex-wrap items-center justify-end gap-1.5">
               <span class="font-medium">{{ data.version || boot.version || '-' }}</span>
               <a
                 v-if="updateState === 'available'"
@@ -45,10 +45,10 @@
       </Card>
 
       <Card class="gap-0 py-0">
-        <CardHeader class="border-b px-5 py-4">
+        <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
           <CardTitle>{{ t('word-systeminformation') }}</CardTitle>
         </CardHeader>
-        <CardContent class="px-5 py-2">
+        <CardContent class="px-4 py-2 sm:px-5">
           <div class="config-row">
             <span class="config-label">{{ t('word-cpu') }}</span>
             <span class="config-value">{{ cpuText }}</span>
@@ -142,8 +142,8 @@ const ChartCard = defineComponent({
   setup(props) {
     return () =>
       h(Card, { class: 'gap-0 py-0' }, () => [
-        h(CardHeader, { class: 'border-b px-5 py-4' }, () => h(CardTitle, null, () => props.title)),
-        h(CardContent, { class: 'px-4 py-4' }, () =>
+        h(CardHeader, { class: 'border-b px-4 py-3.5 sm:px-5 sm:py-4' }, () => h(CardTitle, null, () => props.title)),
+        h(CardContent, { class: 'px-2.5 py-3 sm:px-4 sm:py-4' }, () =>
           h(EChart, { option: props.option, height: props.height })
         ),
       ])
@@ -220,6 +220,7 @@ function displayValue(value) {
 
 const palette = ['#18181b', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4']
 const tooltipStyle = {
+  confine: true,
   backgroundColor: '#ffffff',
   borderColor: '#e4e4e7',
   borderWidth: 1,
@@ -329,6 +330,7 @@ function pieOption(titleItems) {
     color: palette,
     tooltip: { trigger: 'item', ...tooltipStyle },
     legend: {
+      type: 'scroll',
       bottom: 0,
       icon: 'circle',
       itemWidth: 8,

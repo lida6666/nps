@@ -1,6 +1,6 @@
 <template>
-  <div class="flex min-h-screen flex-col bg-muted/30">
-    <header class="flex items-center justify-between px-5 py-4 md:px-8">
+  <div class="flex min-h-dvh flex-col bg-muted/30">
+    <header class="flex items-center justify-between px-4 py-4 md:px-8">
       <a :href="apiUrl('/login/index')" class="flex items-center gap-2 text-foreground no-underline">
         <span class="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Waypoints class="size-4" />
@@ -11,7 +11,7 @@
     </header>
 
     <main class="flex flex-1 items-center justify-center px-4 py-6">
-      <form class="w-full max-w-md space-y-5 rounded-2xl border bg-card p-7 shadow-xl shadow-black/5 sm:p-8" @submit.prevent="submit">
+      <form class="w-full max-w-md space-y-5 rounded-2xl border bg-card p-5 shadow-xl shadow-black/5 sm:p-8" @submit.prevent="submit">
         <div class="space-y-1.5 text-center">
           <h1 class="text-2xl font-bold tracking-tight">NPS</h1>
           <h2 class="text-base font-semibold">{{ t('info-register') }}</h2>
@@ -26,6 +26,7 @@
               v-model="form.username"
               name="username"
               autocomplete="username"
+              class="h-10 sm:h-9"
               :placeholder="t('word-username')"
               required
             />
@@ -38,6 +39,7 @@
               type="password"
               name="password"
               autocomplete="new-password"
+              class="h-10 sm:h-9"
               :placeholder="t('word-password')"
               required
             />

@@ -1,10 +1,10 @@
 <template>
   <div class="page-container">
     <Card class="gap-0 py-0">
-      <CardHeader class="border-b px-5 py-4">
+      <CardHeader class="border-b px-4 py-3.5 sm:px-5 sm:py-4">
         <CardTitle>{{ t('page-hostlist') }}</CardTitle>
       </CardHeader>
-      <CardContent class="p-4 sm:p-5">
+      <CardContent class="p-3 sm:p-5">
         <DataTable
           v-model:selected="selectedIds"
           v-model:expanded="expandedIds"
@@ -31,15 +31,121 @@
             <RouterLink
               :to="addLink"
               :class="buttonVariants({ variant: 'default', size: 'sm' })"
-              class="h-9"
+              class="h-10 md:h-9"
             >
               <Plus class="size-3.5" />
               {{ t('word-add') }}
             </RouterLink>
-            <Button variant="destructive" size="sm" class="h-9" :disabled="loading" @click="askBatchDelete">
+            <Button variant="destructive" size="sm" class="h-10 md:h-9" :disabled="loading" @click="askBatchDelete">
               <Trash2 class="size-3.5" />
               {{ t('word-batchdelete') }}
             </Button>
+          </template>
+
+          <template #mobile-card="{ row, expanded, selected, toggleExpand, toggleSelect }">
+            <div class="space-y-3">
+              <div class="flex items-start gap-2.5">
+                <Checkbox
+                  class="mt-0.5"
+                  :model-value="selected"
+                  aria-label="Select row"
+                  @update:model-value="toggleSelect"
+                />
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="flex items-start gap-1.5">
+                    <span class="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground">#{{ row.Id }}</span>
+                    <a
+                      :href="hostUrl(row)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="min-w-0 flex-1 text-sm font-semibold break-words [overflow-wrap:anywhere] text-blue-600 hover:underline"
+                    >{{ hostText(row) }}</a>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="secondary">{{ schemeLabel(row.Scheme) }}</Badge>
+                    <Badge v-if="row.AutoSSL" variant="info">{{ t('word-autosslbadge') }}</Badge>
+                    <Badge :variant="!row.IsClose ? 'success' : 'muted'">
+                      {{ !row.IsClose ? t('word-open') : t('word-close') }}
+                    </Badge>
+                    <Badge :variant="row.Client?.IsConnect ? 'success' : 'muted'">
+                      {{ row.Client?.IsConnect ? t('word-online') : t('word-offline') }}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-target') }}</div>
+                  <div class="break-all text-foreground">{{ row.Target?.TargetStr || '-' }}</div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-clientid') }}</div>
+                  <div class="truncate text-foreground">{{ row.Client?.Id }}-{{ row.Client?.Remark }}</div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-location') }}</div>
+                  <div class="truncate text-foreground">{{ row.Location || '/' }}</div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-muted-foreground">{{ t('word-remark') }}</div>
+                  <div class="truncate text-foreground">{{ row.Remark || '-' }}</div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
+                <Button
+                  v-if="!row.IsClose"
+                  variant="outline"
+                  size="icon-sm"
+                  class="size-8 text-amber-600"
+                  :title="t('confirm.stop')"
+                  :aria-label="t('confirm.stop')"
+                  @click="askAction('stop', row)"
+                >
+                  <Pause class="size-3.5" />
+                </Button>
+                <Button
+                  v-else
+                  variant="outline"
+                  size="icon-sm"
+                  class="size-8 text-blue-600"
+                  :title="t('confirm.start')"
+                  :aria-label="t('confirm.start')"
+                  @click="askAction('start', row)"
+                >
+                  <Play class="size-3.5" />
+                </Button>
+                <RouterLink
+                  :to="`/hosts/${row.Id}/edit`"
+                  :class="buttonVariants({ variant: 'outline', size: 'icon-sm' })"
+                  class="size-8 text-emerald-600"
+                  :title="t('page-edit')"
+                  :aria-label="t('page-edit')"
+                >
+                  <Pencil class="size-3.5" />
+                </RouterLink>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  class="size-8 text-destructive"
+                  :title="t('confirm.delete')"
+                  :aria-label="t('confirm.delete')"
+                  @click="askAction('delete', row)"
+                >
+                  <Trash2 class="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  class="ml-auto h-8 gap-1 px-2 text-muted-foreground"
+                  @click="toggleExpand"
+                >
+                  {{ expanded ? t('word-collapse') : t('word-detail') }}
+                  <ChevronDown :class="cn('size-3.5 transition-transform', expanded && 'rotate-180')" />
+                </Button>
+              </div>
+            </div>
           </template>
 
           <template #cell-ClientId="{ row }">
@@ -184,10 +290,11 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { Pause, Pencil, Play, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-vue-next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/controls'
 import DataTable from '@/components/DataTable.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import HostCertificatePanel from '@/components/HostCertificatePanel.vue'
@@ -195,6 +302,7 @@ import { boot } from '@/lib/bootstrap'
 import { fetchHosts, post } from '@/lib/api'
 import { changeunit } from '@/lib/format'
 import { confirmText, langreply, t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 const PAGE_SIZES = [20, 50, 100, 200]
 const STORAGE_KEY = 'nps_page_size'

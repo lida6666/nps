@@ -1733,4 +1733,24 @@ You can also configure the key file path.</en-US>
 		<zh-CN>手动填写或选择证书</zh-CN>
 		<en-US>Type manually or choose a certificate</en-US>
 	</lang>
+	<lang id="word-more">
+		<zh-CN>更多</zh-CN>
+		<en-US>More</en-US>
+	</lang>
+	<lang id="word-sort">
+		<zh-CN>排序</zh-CN>
+		<en-US>Sort</en-US>
+	</lang>
+	<lang id="word-selectall">
+		<zh-CN>全选</zh-CN>
+		<en-US>Select all</en-US>
+	</lang>
+	<lang id="word-collapse">
+		<zh-CN>收起</zh-CN>
+		<en-US>Collapse</en-US>
+	</lang>
+	<lang id="word-selectedcount">
+		<zh-CN>已选 {count} 项</zh-CN>
+		<en-US>{count} selected</en-US>
+	</lang>
 </content>
